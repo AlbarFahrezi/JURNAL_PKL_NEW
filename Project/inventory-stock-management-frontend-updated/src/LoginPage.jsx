@@ -2,14 +2,66 @@ import { useState } from 'react';
 import { login, register } from './services/auth';
 import './LoginPage.css';
 
-function messageFromError(error) {
-  const data = error?.response?.data;
+function translateErrorText(raw) {
+  if (!raw || typeof raw !== 'string') return '';
 
-  if (data?.errors) {
-    return Object.values(data.errors).flat().join(' ');
+  const lower = raw.toLowerCase();
+
+  if (
+    lower.includes('invalid credentials') ||
+    lower.includes('do not match our records') ||
+    lower.includes('wrong password') ||
+    lower.includes('incorrect password') ||
+    lower.includes('user not found') ||
+    lower === 'unauthorized'
+  ) {
+    return 'Email atau password yang Anda masukkan salah.';
   }
 
-  return data?.message || error?.message || 'Terjadi kesalahan.';
+  if (lower.includes('already been taken') || lower.includes('already exists')) {
+    return 'Email sudah terdaftar. Silakan gunakan email lain atau langsung masuk.';
+  }
+
+  if (lower.includes('at least') && lower.includes('password')) {
+    return 'Password minimal harus terdiri dari 8 karakter.';
+  }
+
+  if (lower.includes('valid email')) {
+    return 'Format alamat email tidak valid.';
+  }
+
+  if (lower.includes('too many attempts') || lower.includes('too many requests')) {
+    return 'Terlalu banyak percobaan. Silakan tunggu beberapa saat lalu coba lagi.';
+  }
+
+  if (lower.includes('network error')) {
+    return 'Gagal terhubung ke server. Periksa koneksi internet Anda.';
+  }
+
+  return raw;
+}
+
+function messageFromError(error) {
+  const status = error?.response?.status;
+  const data = error?.response?.data;
+
+  if (status === 401) {
+    return 'Email atau password yang Anda masukkan salah.';
+  }
+
+  if (status === 429) {
+    return 'Terlalu banyak percobaan. Silakan tunggu beberapa saat lalu coba lagi.';
+  }
+
+  if (data?.errors) {
+    return Object.values(data.errors)
+      .flat()
+      .map((msg) => translateErrorText(msg))
+      .join(' ');
+  }
+
+  const rawMessage = data?.message || error?.message;
+  return translateErrorText(rawMessage) || 'Terjadi kesalahan. Silakan coba lagi.';
 }
 
 const REMEMBER_KEY = 'ism_remember_email';

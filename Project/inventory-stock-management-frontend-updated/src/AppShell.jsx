@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import Icon from './Icons';
+import IsmLogo from './components/IsmLogo';
 
 function getInitials(name) {
   if (typeof name !== 'string' || !name.trim()) return 'U';
@@ -83,7 +84,9 @@ export default function AppShell({
 
       <aside className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
-          <div className="brand-mark">ISM</div>
+          <div className="brand-mark">
+            <IsmLogo className="brand-mark-svg" />
+          </div>
           <div className="brand-text">
             <strong>Inventory</strong>
             <span>Enterprise Stock System</span>

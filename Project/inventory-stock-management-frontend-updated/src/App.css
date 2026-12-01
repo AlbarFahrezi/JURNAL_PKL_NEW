@@ -1771,3 +1771,27 @@ div.actions {
   .card,
   .stat-card { box-shadow: none; }
 } 
+
+.sidebar-logo-box {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+}
+
+.sidebar-logo-svg {
+  display: block;
+  width: 24px;
+  height: auto;
+}
+
+.brand-mark-svg {
+  display: block;
+  width: 22px;
+  height: auto;
+}

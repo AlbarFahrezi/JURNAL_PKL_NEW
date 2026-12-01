@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { login, register } from './services/auth';
 import './LoginPage.css';
 
@@ -30,202 +30,67 @@ function writeSavedEmail(email) {
       localStorage.removeItem(REMEMBER_KEY);
     }
   } catch {
-    /* penyimpanan browser tidak tersedia, abaikan */
+    /* abaikan jika storage dibatasi */
   }
 }
 
 function passwordStrength(pw) {
   let score = 0;
-
   if (pw.length >= 8) score += 1;
   if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score += 1;
   if (/\d/.test(pw)) score += 1;
   if (/[^A-Za-z0-9]/.test(pw)) score += 1;
-
   return score;
 }
 
 const STRENGTH_LABELS = ['', 'Lemah', 'Cukup', 'Kuat', 'Sangat kuat'];
 
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/* ---------- Ilustrasi tumpukan kotak isometrik ---------- */
-const SIZE = 44;
-const HALF_W = SIZE * 0.866;
-const ORIGIN_X = 260;
-const ORIGIN_Y = 250;
-const VIEW_W = 520;
-const VIEW_H = 540;
-
-const HEIGHTS = [
-  [1, 2, 1, 0, 1],
-  [2, 3, 2, 1, 0],
-  [1, 2, 4, 2, 1],
-  [0, 1, 2, 3, 1],
-  [1, 0, 1, 1, 0],
-];
-
-const TOP_TONES = ['#f6f8fc', '#eff4fb', '#e8eff9', '#e1eaf7'];
-
-function buildCubes() {
-  const cubes = [];
-
-  HEIGHTS.forEach((row, i) => {
-    row.forEach((h, j) => {
-      for (let k = 0; k < h; k += 1) {
-        cubes.push({
-          i,
-          j,
-          k,
-          x: ORIGIN_X + (i - j) * HALF_W,
-          y: ORIGIN_Y + ((i + j) * SIZE) / 2 - k * SIZE,
-          accent: i === 2 && j === 2 && k === 3,
-          float: (i === 2 && j === 2 && k === 3) || (i === 3 && j === 3 && k === 2),
-        });
-      }
-    });
-  });
-
-  // gambar dari belakang ke depan agar tumpukan benar
-  return cubes.sort((a, b) => a.i + a.j - (b.i + b.j) || a.k - b.k);
-}
-
-const CUBES = buildCubes();
-
-function Cube({ x, y, k, accent, float, index }) {
-  const s = SIZE;
-  const w = HALF_W;
-
-  const top = `${x},${y} ${x + w},${y + s / 2} ${x},${y + s} ${x - w},${y + s / 2}`;
-  const left = `${x - w},${y + s / 2} ${x},${y + s} ${x},${y + 2 * s} ${x - w},${y + 1.5 * s}`;
-  const right = `${x + w},${y + s / 2} ${x},${y + s} ${x},${y + 2 * s} ${x + w},${y + 1.5 * s}`;
-
+function IsmLogo({ className = '' }) {
   return (
-    <g className={float ? 'lg-float' : undefined} style={float ? { '--d': `${index * 0.9}s` } : undefined}>
-      {/* grup dalam ini yang terangkat saat kursor mendekat */}
-      <g className="lg-lift" data-cube="1" data-x={x} data-y={y + s}>
-        <polygon points={left} fill={accent ? '#1d4ed8' : '#cddaee'} />
-        <polygon points={right} fill={accent ? '#1a43b8' : '#b8c9e5'} />
-        <polygon points={top} fill={accent ? '#3b6ff0' : TOP_TONES[Math.min(k, 3)]} />
-        <polyline
-          points={`${x - w},${y + s / 2} ${x},${y + s} ${x + w},${y + s / 2}`}
-          fill="none"
-          stroke="#ffffff"
-          strokeOpacity="0.85"
-          strokeWidth="1.2"
-        />
-        <line x1={x} y1={y + s} x2={x} y2={y + 2 * s} stroke="#ffffff" strokeOpacity="0.85" strokeWidth="1.2" />
-      </g>
-    </g>
-  );
-}
+    <svg
+      className={className}
+      viewBox="168 296 664 400"
+      fill="currentColor"
+      aria-label="Logo ISM"
+      role="img"
+    >
+      {/* Huruf I */}
+      <path d="M 188 364.5 L 250 328.5 Q 256 325 256 332 L 256 535 Q 256 542 250 545.5 L 188 581.5 Q 182 585 182 578 L 182 375 Q 182 368 188 364.5 Z" />
 
-function IsoArt({ svgRef }) {
-  let floatIndex = 0;
-
-  return (
-    <svg className="lg-art" viewBox={`0 0 ${VIEW_W} ${VIEW_H}`} ref={svgRef} aria-hidden="true">
-      {CUBES.map((c) => (
-        <Cube
-          key={`${c.i}-${c.j}-${c.k}`}
-          {...c}
-          index={c.float ? ++floatIndex : 0}
-        />
-      ))}
+      {/* Monogram S - M */}
+      <path d="M 280 362.1 L 366 312.5 Q 372 309 378 312.5 L 618 451.1 Q 624 454.6 630 451.1 L 790 358.8 Q 796 355.3 802 358.8 L 812 364.5 Q 818 368 818 375 L 818 631.1 Q 818 638.1 812 641.6 L 748 678.5 Q 742 682 742 675 L 742 544.9 Q 742 537.9 736 541.4 L 630 602.5 Q 624 606 624 599 L 624 540 Q 624 533 618 529.5 L 364 382.9 Q 352 376 352 389.9 L 352 396 Q 352 409.9 364 416.8 L 516 504.5 Q 522 508 522 515 L 522 615.2 Q 522 622.2 516 625.7 L 460 658 Q 454 661.5 448 658 L 352 602.7 Q 346 599.2 340 602.7 L 286 633.8 Q 280 637.3 274 633.8 L 210 596.9 Q 204 593.4 210 589.9 L 268 556.5 Q 274 553 274 546 L 274 372.6 Q 274 365.6 280 362.1 Z" />
     </svg>
   );
 }
 
-/* ---------- Ikon ---------- */
-function Icon({ name }) {
-  const paths = {
-    stock: (
-      <>
-        <path d="M21 8l-9-5-9 5 9 5 9-5z" />
-        <path d="M3 8v8l9 5 9-5V8" />
-        <path d="M12 13v8" />
-      </>
-    ),
-    swap: (
-      <>
-        <path d="M7 7h13l-3-3" />
-        <path d="M17 17H4l3 3" />
-      </>
-    ),
-    report: (
-      <>
-        <path d="M4 20V10" />
-        <path d="M10 20V4" />
-        <path d="M16 20v-7" />
-        <path d="M22 20H2" />
-      </>
-    ),
-    eye: (
-      <>
-        <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
-        <circle cx="12" cy="12" r="3" />
-      </>
-    ),
-    eyeOff: (
-      <>
-        <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
-        <circle cx="12" cy="12" r="3" />
-        <path d="M3 3l18 18" />
-      </>
-    ),
-    alert: (
-      <>
-        <path d="M12 3l10 18H2L12 3z" />
-        <path d="M12 10v5" />
-        <path d="M12 18h.01" />
-      </>
-    ),
-  };
-
+function EyeIcon({ open }) {
   return (
     <svg
+      width="16"
+      height="16"
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {paths[name]}
+      {open ? (
+        <>
+          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+          <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+          <line x1="1" y1="1" x2="23" y2="23" />
+        </>
+      ) : (
+        <>
+          <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+          <circle cx="12" cy="12" r="3" />
+        </>
+      )}
     </svg>
   );
 }
-
-function AuthField({ label, type = 'text', value, onChange, right, autoComplete, inputProps }) {
-  return (
-    <label className="lg-field">
-      <span className="lg-field-label">{label}</span>
-
-      <span className="lg-field-box">
-        <input
-          type={type}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          autoComplete={autoComplete}
-          required
-          {...inputProps}
-        />
-        {right}
-      </span>
-    </label>
-  );
-}
-
-const FEATURES = [
-  { icon: 'stock', title: 'Stok otomatis & real-time', text: 'Jumlah barang selalu diperbarui setiap ada transaksi.' },
-  { icon: 'swap', title: 'Transaksi draft & approval', text: 'Setiap perubahan stok tercatat dan bisa ditelusuri.' },
-  { icon: 'report', title: 'Laporan & statistik detail', text: 'Ringkasan harian dan periode, siap cetak atau ekspor.' },
-];
 
 export default function LoginPage({ onSuccess }) {
   const [mode, setMode] = useState('login');
@@ -239,52 +104,14 @@ export default function LoginPage({ onSuccess }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const artRef = useRef(null);
-  const frameRef = useRef(0);
-
-  useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
-
-  /* Kotak di ilustrasi terangkat saat kursor mendekat */
-  const handleMove = (e) => {
-    const svg = artRef.current;
-    if (!svg || prefersReducedMotion()) return;
-
-    const { clientX, clientY } = e;
-
-    cancelAnimationFrame(frameRef.current);
-
-    frameRef.current = requestAnimationFrame(() => {
-      const rect = svg.getBoundingClientRect();
-      const px = ((clientX - rect.left) / rect.width) * VIEW_W;
-      const py = ((clientY - rect.top) / rect.height) * VIEW_H;
-
-      svg.querySelectorAll('[data-cube]').forEach((el) => {
-        const dist = Math.hypot(Number(el.dataset.x) - px, Number(el.dataset.y) - py);
-        const lift = Math.max(0, 1 - dist / 160) * 14;
-
-        el.style.transform = lift > 0.2 ? `translateY(${-lift}px)` : '';
-      });
-    });
-  };
-
-  const handleLeave = () => {
-    const svg = artRef.current;
-    if (!svg) return;
-
-    cancelAnimationFrame(frameRef.current);
-    svg.querySelectorAll('[data-cube]').forEach((el) => {
-      el.style.transform = '';
-    });
-  };
-
   const trackCaps = (e) => {
     if (e.getModifierState) {
       setCapsOn(e.getModifierState('CapsLock'));
     }
   };
 
-  const switchMode = (next) => {
-    setMode(next);
+  const toggleMode = () => {
+    setMode((prev) => (prev === 'login' ? 'register' : 'login'));
     setError('');
     setSuccess('');
   };
@@ -314,7 +141,7 @@ export default function LoginPage({ onSuccess }) {
         onSuccess(token);
       } else {
         await register(name, email, password);
-        setSuccess('Registrasi berhasil. Silakan login.');
+        setSuccess('Akun berhasil dibuat. Silakan masuk.');
         setMode('login');
         setPassword('');
       }
@@ -325,146 +152,133 @@ export default function LoginPage({ onSuccess }) {
     }
   };
 
-  const strength = passwordStrength(password);
-  const strengthScore = password ? Math.max(1, strength) : 0;
+  const strengthScore = password ? Math.max(1, passwordStrength(password)) : 0;
 
   return (
-    <div className="lg-page" onMouseMove={handleMove} onMouseLeave={handleLeave}>
-      <IsoArt svgRef={artRef} />
-
-      <section className="lg-left">
-        <div className="lg-brand lg-enter" style={{ '--i': 0 }}></div>
-
-        <div className="lg-hero">
-          <h1 className="lg-title lg-enter" style={{ '--i': 1 }}>
-            Kelola stok barang dengan lebih terukur.
-          </h1>
-
-          <p className="lg-lead lg-enter" style={{ '--i': 2 }}>
-            Satu sistem untuk mencatat barang masuk dan keluar, memantau sisa
-            stok, dan menyusun laporan inventaris.
-          </p>
-
-          <ul className="lg-features">
-            {FEATURES.map((f, i) => (
-              <li className="lg-enter" style={{ '--i': 3 + i }} key={f.title}>
-                <span className="lg-feature-icon">
-                  <Icon name={f.icon} />
-                </span>
-                <span>
-                  <strong>{f.title}</strong>
-                  <small>{f.text}</small>
-                </span>
-              </li>
-            ))}
-          </ul>
+    <main className="lg-page">
+      <div className="lg-container">
+        <div className="lg-brand">
+          <IsmLogo className="lg-logo-svg" />
         </div>
-      </section>
 
-      <section className="lg-right">
-        <div className="lg-card lg-enter" style={{ '--i': 2 }}>
-          <h2 className="lg-heading">
-            {mode === 'login' ? 'Masuk ke akun' : 'Buat akun baru'}
-          </h2>
-          <p className="lg-sub">
+        <div className="lg-card">
+          <h1 className="lg-title">
+            {mode === 'login' ? 'Masuk' : 'Buat akun'}
+          </h1>
+          <p className="lg-subtitle">
             {mode === 'login'
-              ? 'Gunakan email dan password yang terdaftar.'
-              : 'Isi data berikut untuk membuat akun.'}
+              ? 'Silakan masuk untuk melanjutkan.'
+              : 'Lengkapi data di bawah untuk mendaftar.'}
           </p>
-
-          <div className="lg-tabs" data-mode={mode}>
-            <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => switchMode('login')}>
-              Masuk
-            </button>
-            <button type="button" className={mode === 'register' ? 'on' : ''} onClick={() => switchMode('register')}>
-              Daftar
-            </button>
-          </div>
 
           {error && (
-            <div className="lg-alert lg-alert-error" role="alert" key={error}>
+            <div className="lg-alert lg-alert-error" role="alert">
               {error}
             </div>
           )}
+
           {success && (
             <div className="lg-alert lg-alert-success" role="status">
               {success}
             </div>
           )}
 
-          <form onSubmit={submit} key={mode} className="lg-form">
+          <form onSubmit={submit} className="lg-form">
             {mode === 'register' && (
-              <AuthField label="Nama lengkap" value={name} onChange={setName} autoComplete="name" />
+              <label className="lg-field">
+                <span className="lg-label">Nama</span>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  autoComplete="name"
+                  required
+                />
+              </label>
             )}
 
-            <AuthField label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
+            <label className="lg-field">
+              <span className="lg-label">Email</span>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </label>
 
-            <AuthField
-              label="Password"
-              type={showPass ? 'text' : 'password'}
-              value={password}
-              onChange={setPassword}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              inputProps={{
-                onKeyDown: trackCaps,
-                onKeyUp: trackCaps,
-                onBlur: () => setCapsOn(false),
-              }}
-              right={
+            <label className="lg-field">
+              <span className="lg-label">Password</span>
+              <div className="lg-pass-wrap">
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={
+                    mode === 'login' ? 'current-password' : 'new-password'
+                  }
+                  onKeyDown={trackCaps}
+                  onKeyUp={trackCaps}
+                  onBlur={() => setCapsOn(false)}
+                  required
+                />
                 <button
                   type="button"
-                  className="lg-toggle"
+                  className="lg-eye"
                   onClick={() => setShowPass((s) => !s)}
-                  aria-label={showPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                  aria-label={
+                    showPass ? 'Sembunyikan password' : 'Tampilkan password'
+                  }
                 >
-                  <Icon name={showPass ? 'eyeOff' : 'eye'} />
+                  <EyeIcon open={showPass} />
                 </button>
-              }
-            />
+              </div>
+            </label>
 
             {capsOn && (
-              <p className="lg-hint" role="status">
-                <Icon name="alert" /> Caps Lock sedang aktif
+              <p className="lg-caps" role="status">
+                Caps Lock aktif
               </p>
             )}
 
             {mode === 'register' && password && (
               <div className="lg-meter" data-score={strengthScore}>
-                <div className="lg-meter-bars">
+                <div className="lg-meter-track">
                   <span />
                   <span />
                   <span />
                   <span />
                 </div>
-                <small>Kekuatan password: {STRENGTH_LABELS[strengthScore]}</small>
+                <span className="lg-meter-text">
+                  Password: {STRENGTH_LABELS[strengthScore]}
+                </span>
               </div>
             )}
 
             {mode === 'login' && (
-              <label className="lg-check">
+              <label className="lg-remember">
                 <input
                   type="checkbox"
                   checked={remember}
                   onChange={(e) => setRemember(e.target.checked)}
                 />
-                <span>Ingat email saya</span>
+                <span>Ingat email</span>
               </label>
             )}
 
-            <button type="submit" className="lg-submit" disabled={loading}>
-              {loading ? (
-                <>
-                  <i className="lg-spinner" /> Memproses...
-                </>
-              ) : mode === 'login' ? (
-                'Masuk'
-              ) : (
-                'Daftar'
-              )}
+            <button type="submit" className="lg-btn" disabled={loading}>
+              {loading
+                ? 'Memproses...'
+                : mode === 'login'
+                  ? 'Masuk'
+                  : 'Daftar'}
             </button>
           </form>
+
+          
         </div>
-      </section>
-    </div>
+      </div>
+    </main>
   );
 }

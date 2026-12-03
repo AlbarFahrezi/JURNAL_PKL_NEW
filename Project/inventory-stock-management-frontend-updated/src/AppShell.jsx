@@ -68,6 +68,10 @@ export default function AppShell({
   };
 
   const navItems = Array.isArray(nav) ? nav : [];
+  const totalNavBadges = navItems.reduce(
+    (sum, item) => sum + Number(item.badge || 0),
+    0
+  );
   const initials = getInitials(user?.name);
   const roleLabel =
     user?.role === 'administrator' ? 'Administrator' : user?.role || 'Staff';
@@ -89,7 +93,7 @@ export default function AppShell({
           </div>
           <div className="brand-text">
             <strong>Inventory</strong>
-            <span>Enterprise Stock System</span>
+            <span>System Management</span>
           </div>
           <button
             type="button"
@@ -117,6 +121,11 @@ export default function AppShell({
                   <Icon name={n.icon} size={16} />
                 </span>
                 <span className="nav-label">{n.label}</span>
+                {Number(n.badge) > 0 && (
+                  <span className="nav-badge">
+                    {Number(n.badge) > 99 ? '99+' : n.badge}
+                  </span>
+                )}
               </button>
             </div>
           ))}
@@ -130,7 +139,15 @@ export default function AppShell({
             title="Pengaturan & detail akun"
           >
             <div className="user-avatar">
-              {initials}
+              {user?.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user?.name || 'Avatar'}
+                  className="user-avatar-img"
+                />
+              ) : (
+                initials
+              )}
               <i className="status-dot" title="Sesi Aktif" />
             </div>
 
@@ -160,8 +177,12 @@ export default function AppShell({
               className="mobile-menu-btn"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi"
+              style={{ position: 'relative' }}
             >
               <Icon name="menu" size={18} />
+              {totalNavBadges > 0 && (
+                <span className="mobile-menu-dot" aria-hidden="true" />
+              )}
             </button>
 
             {canGoBack && (
@@ -210,7 +231,15 @@ export default function AppShell({
               onClick={() => handleSelectNav('profile')}
               title={`Profil: ${user?.name || 'User'}`}
             >
-              {initials}
+              {user?.avatar_url ? (
+                <img
+                  src={user.avatar_url}
+                  alt={user?.name || 'Avatar'}
+                  className="user-avatar-img"
+                />
+              ) : (
+                initials
+              )}
             </button>
           </div>
         </header>

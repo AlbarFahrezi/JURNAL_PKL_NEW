@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use OpenApi\Attributes as OA;
 
 #[OA\Tag(
@@ -146,6 +147,79 @@ class AuthController extends Controller
     {
         return response()->json([
             'user' => $request->user()
+        ]);
+    }
+
+    #[OA\Post(
+        path: "/api/profile",
+        operationId: "updateProfileUser",
+        summary: "Update Profile",
+        description: "Update authenticated user name and profile avatar",
+        tags: ["Authentication"],
+        security: [["sanctum" => []]]
+    )]
+    #[OA\Response(
+        response: 200,
+        description: "Profile updated successfully"
+    )]
+    #[OA\Response(
+        response: 422,
+        description: "Validation error"
+    )]
+    public function updateProfile(Request $request)
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'name' => 'required|string|max:255',
+            'avatar' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+        ]);
+
+        $user->name = $validated['name'];
+
+        if ($request->hasFile('avatar')) {
+            if ($user->avatar && Storage::disk('public')->exists($user->avatar)) {
+                Storage::disk('public')->delete($user->avatar);
+            }
+
+            $path = $request->file('avatar')->store('avatars', 'public');
+            $user->avatar = $path;
+        }
+
+        $user->save();
+
+        return response()->json([
+            'message' => 'Profil berhasil diperbarui.',
+            'user' => $user->fresh(),
+        ]);
+    }
+
+    #[OA\Delete(
+        path: "/api/profile/avatar",
+        operationId: "deleteAvatarUser",
+        summary: "Delete Profile Avatar",
+        description: "Remove authenticated user profile avatar",
+        tags: ["Authentication"],
+        security: [["sanctum" => []]]
+    )]
+    #[OA\Response(
+        response: 200,
+        description: "Avatar deleted successfully"
+    )]
+    public function deleteAvatar(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->avatar && Storage::disk('public')->exists($user->avatar)) {
+            Storage::disk('public')->delete($user->avatar);
+        }
+
+        $user->avatar = null;
+        $user->save();
+
+        return response()->json([
+            'message' => 'Foto profil berhasil dihapus.',
+            'user' => $user->fresh(),
         ]);
     }
 

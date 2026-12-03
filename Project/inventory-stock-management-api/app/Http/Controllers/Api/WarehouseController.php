@@ -271,16 +271,28 @@ class WarehouseController extends Controller
     )]
     public function destroy(Warehouse $warehouse)
     {
-        $isUsed = Product::where(
-            'warehouse_id',
-            $warehouse->id
-        )->exists();
+        $hasActiveProducts = Product::where('warehouse_id', $warehouse->id)->exists();
 
-        if ($isUsed) {
+        if ($hasActiveProducts) {
             return $this->errorResponse(
-                'Warehouse cannot be deleted because it is still used by one or more products.',
+                'Warehouse tidak dapat dihapus karena masih digunakan oleh produk aktif.',
                 409
             );
+        }
+
+        $trashedProducts = Product::onlyTrashed()
+            ->where('warehouse_id', $warehouse->id)
+            ->get();
+
+        foreach ($trashedProducts as $product) {
+            try {
+                $product->forceDelete();
+            } catch (\Throwable $e) {
+                return $this->errorResponse(
+                    'Warehouse tidak dapat dihapus karena produk di dalamnya masih tercatat pada riwayat stok atau transaksi.',
+                    409
+                );
+            }
         }
 
         $warehouse->delete();

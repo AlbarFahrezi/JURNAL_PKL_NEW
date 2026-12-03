@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import api from './services/api';
 import LoginPage from './LoginPage';
 import AppShell from './AppShell';
@@ -6,33 +14,7 @@ import ProfilePage from './ProfilePage';
 import Icon from './Icons';
 import './App.css';
 
-import {
-  Chart as ChartJS,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  ArcElement,
-  Tooltip,
-  Legend,
-  Filler,
-} from 'chart.js';
-import { Line, Doughnut } from 'react-chartjs-2';
-
-window.ChartJS = ChartJS;
-
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  ArcElement,
-  Tooltip,
-  Legend,
-  Filler
-);
+const DashboardCharts = lazy(() => import('./DashboardCharts'));
 
 const emptyPagination = {
   current_page: 1,
@@ -62,6 +44,29 @@ function showToast(message, type = 'success') {
       },
     })
   );
+}
+
+function confirmDialog({
+  title = 'Konfirmasi',
+  message = 'Apakah Anda yakin?',
+  confirmText = 'Hapus',
+  cancelText = 'Batal',
+  variant = 'danger',
+}) {
+  return new Promise((resolve) => {
+    window.dispatchEvent(
+      new CustomEvent('app-confirm', {
+        detail: {
+          title,
+          message,
+          confirmText,
+          cancelText,
+          variant,
+          resolve,
+        },
+      })
+    );
+  });
 }
 
 /*
@@ -101,6 +106,15 @@ function getLocalDateString() {
   const localDate = new Date(date.getTime() - offset * 60000);
 
   return localDate.toISOString().slice(0, 10);
+}
+
+function readStoredUser() {
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
 }
 
 function Pagination({ pagination, onPage }) {
@@ -156,6 +170,53 @@ function Modal({ title, onClose, children }) {
   );
 }
 
+function ConfirmModal({ state, onClose }) {
+  if (!state) return null;
+
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={() => onClose(false)}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-modal-title"
+    >
+      <div
+        className="modal confirm-modal"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="modal-header">
+          <h3 id="confirm-modal-title">{state.title}</h3>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={() => onClose(false)}
+            aria-label="Tutup"
+          >
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+
+        <p className="confirm-message">{state.message}</p>
+
+        <div className="form-actions">
+          <button type="button" onClick={() => onClose(false)}>
+            {state.cancelText || 'Batal'}
+          </button>
+          <button
+            type="button"
+            className={state.variant === 'danger' ? 'danger-btn' : 'primary'}
+            onClick={() => onClose(true)}
+            autoFocus
+          >
+            {state.confirmText || 'Ya, Lanjutkan'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Stat({ title, value }) {
   const displayValue =
     typeof value === 'string'
@@ -189,18 +250,265 @@ function Alert({ children, type = 'error' }) {
 
 /*
 |--------------------------------------------------------------------------
+| NOTIFICATION CENTER (LONCENG MERAH)
+|--------------------------------------------------------------------------
+*/
+
+function NotificationCenter({ items, onSelect }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+
+  const totalCount = useMemo(
+    () => items.reduce((sum, item) => sum + Number(item.count || 0), 0),
+    [items]
+  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+
+    const handleClickOutside = (event) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+
+    const handleEsc = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEsc);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={wrapRef}
+      style={{
+        position: 'fixed',
+        right: 18,
+        bottom: 68,
+        zIndex: 950,
+      }}
+    >
+      {open && (
+        <div
+          style={{
+            position: 'absolute',
+            right: 0,
+            bottom: 54,
+            width: 320,
+            maxWidth: 'calc(100vw - 32px)',
+            background: 'var(--card-bg, #ffffff)',
+            color: 'var(--text-color, #0f172a)',
+            border: '1px solid var(--border-color, #cbd5e1)',
+            borderRadius: 12,
+            boxShadow: '0 14px 34px rgba(15, 23, 42, 0.22)',
+            overflow: 'hidden',
+          }}
+          role="dialog"
+          aria-label="Notifikasi Sistem"
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '12px 14px',
+              borderBottom: '1px solid var(--border-color, #e2e8f0)',
+              fontWeight: 700,
+              fontSize: 13.5,
+            }}
+          >
+            <span>Notifikasi Masuk</span>
+            {totalCount > 0 && (
+              <span
+                style={{
+                  background: '#dc2626',
+                  color: '#ffffff',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                }}
+              >
+                {totalCount} perlu tindakan
+              </span>
+            )}
+          </div>
+
+          {items.length === 0 ? (
+            <div
+              style={{
+                padding: '18px 14px',
+                fontSize: 13,
+                opacity: 0.72,
+                textAlign: 'center',
+              }}
+            >
+              Semua aman. Tidak ada pesan atau permintaan baru.
+            </div>
+          ) : (
+            <div style={{ maxHeight: 300, overflowY: 'auto' }}>
+              {items.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onSelect(item);
+                  }}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    background: 'transparent',
+                    border: 'none',
+                    borderBottom: '1px solid var(--border-color, #f1f5f9)',
+                    borderRadius: 0,
+                    padding: '11px 14px',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    cursor: 'pointer',
+                    color: 'inherit',
+                  }}
+                >
+                  <div style={{ flex: 1 }}>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 700,
+                        marginBottom: 2,
+                      }}
+                    >
+                      {item.title}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 12,
+                        opacity: 0.78,
+                        lineHeight: 1.35,
+                      }}
+                    >
+                      {item.description}
+                    </div>
+                  </div>
+
+                  <span
+                    style={{
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      minWidth: 22,
+                      height: 22,
+                      padding: '0 6px',
+                      borderRadius: 999,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {item.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-label="Buka Notifikasi"
+        title={
+          totalCount > 0
+            ? `${totalCount} notifikasi perlu tindakan`
+            : 'Notifikasi'
+        }
+        style={{
+          position: 'relative',
+          width: 44,
+          height: 44,
+          borderRadius: '50%',
+          background: '#0f172a',
+          color: '#ffffff',
+          border: '1px solid rgba(255,255,255,0.16)',
+          boxShadow: '0 8px 20px rgba(15, 23, 42, 0.28)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          cursor: 'pointer',
+          padding: 0,
+        }}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+
+        {totalCount > 0 && (
+          <span
+            style={{
+              position: 'absolute',
+              top: -5,
+              right: -5,
+              background: '#dc2626',
+              color: '#ffffff',
+              fontSize: 11,
+              fontWeight: 800,
+              minWidth: 20,
+              height: 20,
+              padding: '0 5px',
+              borderRadius: 999,
+              border: '2px solid #ffffff',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              lineHeight: 1,
+            }}
+          >
+            {totalCount > 99 ? '99+' : totalCount}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/*
+|--------------------------------------------------------------------------
 | DASHBOARD
 |--------------------------------------------------------------------------
 */
 
-function Dashboard({ user }) {
+function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [period, setPeriod] = useState('7days');
 
   const load = useCallback(
-    async (showLoading = false) => {
+    async (showLoading = false, signal) => {
       if (showLoading) {
         setLoading(true);
       }
@@ -210,20 +518,27 @@ function Dashboard({ user }) {
       try {
         const response = await api.get('/dashboard', {
           params: { period },
+          signal,
         });
 
-        setData(unwrap(response));
+        const payload = unwrap(response);
+        setData(payload);
+        onSyncDashboardStats?.(payload);
       } catch (e) {
+        if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
       } finally {
         setLoading(false);
       }
     },
-    [period]
+    [period, onSyncDashboardStats]
   );
 
   useEffect(() => {
-    load(true);
+    const controller = new AbortController();
+    load(true, controller.signal);
+
+    return () => controller.abort();
   }, [load]);
 
   useEffect(() => {
@@ -253,126 +568,6 @@ function Dashboard({ user }) {
     : Array.isArray(rawTransactions?.data)
       ? rawTransactions.data
       : [];
-
-  const stockChartData = {
-    labels: stockTrend.map((item) => item.date),
-    datasets: [
-      {
-        label: 'Stock In',
-        data: stockTrend.map((item) => item.stock_in),
-        borderColor: '#16a34a',
-        backgroundColor: 'rgba(22, 163, 74, 0.1)',
-        borderWidth: 2,
-        tension: 0.3,
-        fill: true,
-      },
-      {
-        label: 'Stock Out',
-        data: stockTrend.map((item) => item.stock_out),
-        borderColor: '#dc2626',
-        backgroundColor: 'rgba(220, 38, 38, 0.06)',
-        borderWidth: 2,
-        tension: 0.3,
-        fill: true,
-      },
-      {
-        label: 'Adjustment',
-        data: stockTrend.map((item) => item.adjustment),
-        borderColor: '#2563eb',
-        backgroundColor: 'rgba(37, 99, 235, 0.06)',
-        borderWidth: 2,
-        tension: 0.3,
-        fill: false,
-      },
-    ],
-  };
-
-  const stockChartOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: {
-      intersect: false,
-      mode: 'index',
-    },
-    plugins: {
-      legend: {
-        position: 'bottom',
-        labels: {
-          usePointStyle: true,
-          boxWidth: 8,
-        },
-      },
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        ticks: {
-          precision: 0,
-        },
-      },
-    },
-  };
-
-  const categoryChartData = {
-    labels: categories.map((item) => item.name),
-    datasets: [
-      {
-        label: 'Jumlah Produk',
-        data: categories.map((item) => Number(item.total_products)),
-        backgroundColor: [
-          '#1e40af',
-          '#0f766e',
-          '#d97706',
-          '#b91c1c',
-          '#6d28d9',
-          '#0369a1',
-          '#be185d',
-          '#475569',
-          '#4d7c0f',
-          '#c2410c',
-          '#0e7490',
-        ],
-        borderWidth: 1,
-        borderColor: 'transparent',
-      },
-    ],
-  };
-
-  const transactionLabels = {
-    draft: 'Draft',
-    completed: 'Selesai',
-    cancelled: 'Dibatalkan',
-  };
-
-  const transactionChartData = {
-    labels: transactions.map(
-      (item) => transactionLabels[item.status] || item.status
-    ),
-    datasets: [
-      {
-        label: 'Jumlah Transaksi',
-        data: transactions.map((item) => Number(item.total)),
-        backgroundColor: ['#d97706', '#16a34a', '#dc2626'],
-        borderWidth: 1,
-        borderColor: 'transparent',
-      },
-    ],
-  };
-
-  const doughnutOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    cutout: '66%',
-    plugins: {
-      legend: {
-        position: 'bottom',
-        labels: {
-          usePointStyle: true,
-          boxWidth: 8,
-        },
-      },
-    },
-  };
 
   if (loading && !data) {
     return (
@@ -437,52 +632,19 @@ function Dashboard({ user }) {
             )}
           </div>
 
-          <section className="dashboard-chart-card">
-            <div className="dashboard-chart-header">
-              <div>
-                <h3>Pergerakan Stok</h3>
-                <p>Tren transaksi Stock In, Stock Out, dan Adjustment</p>
-              </div>
-            </div>
-
-            <div className="dashboard-line-chart">
-              <Line data={stockChartData} options={stockChartOptions} />
-            </div>
-          </section>
-
-          <div className="dashboard-chart-grid">
-            <section className="dashboard-chart-card">
-              <div className="dashboard-chart-header">
-                <div>
-                  <h3>Komposisi Kategori</h3>
-                  <p>Distribusi jumlah produk pada setiap kategori</p>
-                </div>
-              </div>
-
-              <div className="dashboard-doughnut-chart">
-                <Doughnut
-                  data={categoryChartData}
-                  options={doughnutOptions}
-                />
-              </div>
-            </section>
-
-            <section className="dashboard-chart-card">
-              <div className="dashboard-chart-header">
-                <div>
-                  <h3>Status Transaksi</h3>
-                  <p>Proporsi status seluruh transaksi</p>
-                </div>
-              </div>
-
-              <div className="dashboard-doughnut-chart">
-                <Doughnut
-                  data={transactionChartData}
-                  options={doughnutOptions}
-                />
-              </div>
-            </section>
-          </div>
+          <Suspense
+            fallback={
+              <section className="dashboard-chart-card">
+                <p className="muted-text">Memuat grafik...</p>
+              </section>
+            }
+          >
+            <DashboardCharts
+              stockTrend={stockTrend}
+              categories={categories}
+              transactions={transactions}
+            />
+          </Suspense>
 
           <section className="dashboard-chart-card">
             <div className="dashboard-chart-header">
@@ -503,6 +665,7 @@ function Dashboard({ user }) {
                       <th>Nama Produk</th>
                       <th>SKU</th>
                       <th>Sisa Stok</th>
+                      {onQuickRestock && <th>Aksi Cepat</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -515,6 +678,18 @@ function Dashboard({ user }) {
                             {numberFormat(product.stock)}
                           </span>
                         </td>
+                        {onQuickRestock && (
+                          <td className="actions">
+                            <button
+                              type="button"
+                              onClick={() => onQuickRestock(product)}
+                              title="Buat draft barang masuk (IN) untuk produk ini"
+                            >
+                              <Icon name="plus" size={13} />
+                              <span>Draft IN</span>
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -577,6 +752,7 @@ function MasterPage({ type, canManage }) {
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState(emptyPagination);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [sortBy, setSortBy] = useState('created_at');
@@ -586,45 +762,54 @@ function MasterPage({ type, canManage }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch((prev) => {
+        if (prev !== search) {
+          setPage(1);
+        }
+        return search;
+      });
+    }, 350);
+
+    return () => clearTimeout(t);
+  }, [search]);
+
   const load = useCallback(
-    async (targetPage = page) => {
+    async (targetPage = page, signal) => {
       setLoading(true);
       setError('');
 
       try {
         const r = await api.get(`/${type}`, {
           params: {
-            search: search || undefined,
+            search: debouncedSearch || undefined,
             page: targetPage,
             per_page: perPage,
             sort_by: sortBy,
             sort_order: sortOrder,
           },
+          signal,
         });
 
         setItems(unwrap(r) || []);
         setPagination(r.data.pagination || emptyPagination);
       } catch (e) {
+        if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
       } finally {
         setLoading(false);
       }
     },
-    [type, search, page, perPage, sortBy, sortOrder]
+    [type, debouncedSearch, page, perPage, sortBy, sortOrder]
   );
 
   useEffect(() => {
-    load(page);
-  }, [page, perPage, sortBy, sortOrder, load]);
+    const controller = new AbortController();
+    load(page, controller.signal);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setPage(1);
-      load(1);
-    }, 400);
-
-    return () => clearTimeout(t);
-  }, [search, load]);
+    return () => controller.abort();
+  }, [load, page]);
 
   const submit = async (e) => {
     e.preventDefault();
@@ -657,7 +842,14 @@ function MasterPage({ type, canManage }) {
   };
 
   const remove = async (item) => {
-    if (!confirm(`Hapus ${item.name}?`)) return;
+    const confirmed = await confirmDialog({
+      title: `Hapus ${cfg.singular}`,
+      message: `Apakah Anda yakin ingin menghapus "${item.name}"? Tindakan ini tidak dapat dibatalkan.`,
+      confirmText: 'Hapus',
+      variant: 'danger',
+    });
+
+    if (!confirmed) return;
     setError('');
 
     try {
@@ -741,6 +933,7 @@ function MasterPage({ type, canManage }) {
           <button
             onClick={() => {
               setSearch('');
+              setDebouncedSearch('');
               setPage(1);
               setSortBy('created_at');
               setSortOrder('desc');
@@ -768,7 +961,9 @@ function MasterPage({ type, canManage }) {
               <tbody>
                 {items.length === 0 ? (
                   <tr>
-                    <td colSpan={cfg.fields.length + 2}>Tidak ada data.</td>
+                    <td colSpan={cfg.fields.length + (canManage ? 2 : 1)}>
+                      Tidak ada data.
+                    </td>
                   </tr>
                 ) : (
                   items.map((item) => (
@@ -878,7 +1073,7 @@ function Field({
 |--------------------------------------------------------------------------
 */
 
-function ProductPage({ canManage }) {
+function ProductPage({ canManage, onRefreshNotifications }) {
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -894,6 +1089,7 @@ function ProductPage({ canManage }) {
     sort_by: 'created_at',
     sort_order: 'desc',
   });
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState(null);
@@ -902,86 +1098,106 @@ function ProductPage({ canManage }) {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  const loadOptions = async () => {
-    try {
-      const [c, s, w] = await Promise.all([
-        api.get('/categories', {
-          params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
-        }),
-        api.get('/suppliers', {
-          params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
-        }),
-        api.get('/warehouses', {
-          params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
-        }),
-      ]);
-
-      setCategories(unwrap(c) || []);
-      setSuppliers(unwrap(s) || []);
-      setWarehouses(unwrap(w) || []);
-    } catch (e) {
-      setError(messageFromError(e));
-    }
-  };
-
-  const load = async (targetPage = page) => {
-    setLoading(true);
-    setError('');
-
-    try {
-      const r = await api.get('/products', {
-        params: {
-          ...filters,
-          category_id: filters.category_id || undefined,
-          search: filters.search || undefined,
-          date_from: filters.date_from || undefined,
-          date_to: filters.date_to || undefined,
-          page: targetPage,
-        },
-      });
-
-      setProducts(unwrap(r) || []);
-      setPagination(r.data.pagination || emptyPagination);
-    } catch (e) {
-      setError(messageFromError(e));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    loadOptions();
-  }, []);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    load(page);
-  }, [
-    page,
-    filters.category_id,
-    filters.date_from,
-    filters.date_to,
-    filters.per_page,
-    filters.sort_by,
-    filters.sort_order,
-  ]);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (filters.search === '') return;
-
     const timer = setTimeout(() => {
-      setPage(1);
-      load(1);
-    }, 400);
+      setDebouncedSearch((prev) => {
+        if (prev !== filters.search) {
+          setPage(1);
+        }
+        return filters.search;
+      });
+    }, 350);
 
     return () => clearTimeout(timer);
   }, [filters.search]);
 
+  const loadOptions = useCallback(async () => {
+    try {
+      const requests = [
+        api.get('/categories', {
+          params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+        }),
+      ];
+
+      if (canManage) {
+        requests.push(
+          api.get('/suppliers', {
+            params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+          }),
+          api.get('/warehouses', {
+            params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+          })
+        );
+      }
+
+      const [c, s, w] = await Promise.all(requests);
+      setCategories(unwrap(c) || []);
+      if (canManage) {
+        setSuppliers(unwrap(s) || []);
+        setWarehouses(unwrap(w) || []);
+      }
+    } catch (e) {
+      setError(messageFromError(e));
+    }
+  }, [canManage]);
+
+  const load = useCallback(
+    async (targetPage = page, signal) => {
+      setLoading(true);
+      setError('');
+
+      try {
+        const r = await api.get('/products', {
+          params: {
+            category_id: filters.category_id || undefined,
+            search: debouncedSearch || undefined,
+            date_from: filters.date_from || undefined,
+            date_to: filters.date_to || undefined,
+            per_page: filters.per_page,
+            sort_by: filters.sort_by,
+            sort_order: filters.sort_order,
+            page: targetPage,
+          },
+          signal,
+        });
+
+        setProducts(unwrap(r) || []);
+        setPagination(r.data.pagination || emptyPagination);
+      } catch (e) {
+        if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
+        setError(messageFromError(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [
+      page,
+      debouncedSearch,
+      filters.category_id,
+      filters.date_from,
+      filters.date_to,
+      filters.per_page,
+      filters.sort_by,
+      filters.sort_order,
+    ]
+  );
+
+  useEffect(() => {
+    loadOptions();
+  }, [loadOptions]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(page, controller.signal);
+
+    return () => controller.abort();
+  }, [load, page]);
+
   const updateFilter = (key, value) => {
     setFilters((f) => ({ ...f, [key]: value }));
-    setPage(1);
+    if (key !== 'search') {
+      setPage(1);
+    }
   };
 
   const reset = () => {
@@ -994,6 +1210,7 @@ function ProductPage({ canManage }) {
       sort_by: 'created_at',
       sort_order: 'desc',
     });
+    setDebouncedSearch('');
     setPage(1);
   };
 
@@ -1032,6 +1249,7 @@ function ProductPage({ canManage }) {
       );
 
       await load(page);
+      onRefreshNotifications?.();
     } catch (e) {
       setError(messageFromError(e));
       showToast(messageFromError(e), 'error');
@@ -1041,14 +1259,22 @@ function ProductPage({ canManage }) {
   };
 
   const remove = async (p) => {
-    if (!confirm(`Soft delete product "${p.name}"?`)) return;
+    const confirmed = await confirmDialog({
+      title: 'Hapus Product',
+      message: `Apakah Anda yakin ingin menghapus product "${p.name}"?`,
+      confirmText: 'Hapus',
+      variant: 'danger',
+    });
+
+    if (!confirmed) return;
 
     try {
       setError('');
       await api.delete(`/products/${p.id}`);
-      setSuccess('Product berhasil dihapus (soft delete).');
+      setSuccess('Product berhasil dihapus.');
       showToast('Product berhasil dihapus!', 'success');
       await load(page);
+      onRefreshNotifications?.();
     } catch (e) {
       setError(messageFromError(e));
     }
@@ -1068,7 +1294,11 @@ function ProductPage({ canManage }) {
     <>
       <PageTitle
         title="Products"
-        subtitle="Master katalog produk, kontrol SKU, harga, dan ketersediaan stok."
+        subtitle={
+          canManage
+            ? 'Master katalog produk, kontrol SKU, harga, dan ketersediaan stok.'
+            : 'Katalog produk (Read-Only) untuk pengecekan SKU, harga, dan stok gudang.'
+        }
         action={
           canManage && (
             <button
@@ -1092,10 +1322,6 @@ function ProductPage({ canManage }) {
           )
         }
       />
-
-      {loading && (
-        <div className="loading-message">Memuat data produk...</div>
-      )}
 
       {success && <Alert type="success">{success}</Alert>}
       {error && <Alert>{error}</Alert>}
@@ -1192,7 +1418,9 @@ function ProductPage({ canManage }) {
               <tbody>
                 {products.length === 0 ? (
                   <tr>
-                    <td colSpan="8">Tidak ada data product.</td>
+                    <td colSpan={canManage ? 8 : 7}>
+                      Tidak ada data product.
+                    </td>
                   </tr>
                 ) : (
                   products.map((p) => (
@@ -1336,7 +1564,7 @@ function SelectField({ label, value, onChange, options, required }) {
 |--------------------------------------------------------------------------
 */
 
-function StockPage() {
+function StockPage({ onRefreshNotifications, lowStockThreshold = 5 }) {
   const [products, setProducts] = useState([]);
   const [mode, setMode] = useState('IN');
   const [form, setForm] = useState({
@@ -1348,25 +1576,76 @@ function StockPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    const loadProducts = async () => {
-      setLoading(true);
-      setError('');
+  const loadProducts = useCallback(async (signal) => {
+    setLoading(true);
+    setError('');
 
-      try {
-        const response = await api.get('/products', {
-          params: { per_page: 100 },
-        });
-        setProducts(unwrap(response) || []);
-      } catch (e) {
-        setError(messageFromError(e));
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadProducts();
+    try {
+      const response = await api.get('/products', {
+        params: {
+          per_page: 100,
+          sort_by: 'stock',
+          sort_order: 'asc',
+        },
+        signal,
+      });
+      setProducts(unwrap(response) || []);
+    } catch (e) {
+      if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
+      setError(messageFromError(e));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadProducts(controller.signal);
+
+    return () => controller.abort();
+  }, [loadProducts]);
+
+  const alertProducts = useMemo(
+    () =>
+      products.filter(
+        (p) => Number(p.stock ?? 0) <= Number(lowStockThreshold)
+      ),
+    [products, lowStockThreshold]
+  );
+
+  const selectedProduct = useMemo(
+    () =>
+      products.find((p) => Number(p.id) === Number(form.product_id)) || null,
+    [products, form.product_id]
+  );
+
+  const productOptions = useMemo(
+    () =>
+      products.map((p) => {
+        const currentStock = Number(p.stock ?? 0);
+        const stockLabel =
+          currentStock <= 0
+            ? 'STOK HABIS (0)'
+            : currentStock <= Number(lowStockThreshold)
+              ? `Stok Rendah (${currentStock})`
+              : `Stok: ${currentStock}`;
+
+        return {
+          id: p.id,
+          name: `${p.name}${p.sku ? ` [${p.sku}]` : ''} — ${stockLabel}`,
+        };
+      }),
+    [products, lowStockThreshold]
+  );
+
+  const handlePickAlertProduct = (product) => {
+    setMode('IN');
+    setForm((prev) => ({
+      ...prev,
+      product_id: String(product.id),
+      quantity: 1,
+    }));
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -1403,6 +1682,9 @@ function StockPage() {
         stock: 0,
         note: '',
       });
+
+      await loadProducts();
+      onRefreshNotifications?.();
     } catch (e) {
       setError(messageFromError(e));
     } finally {
@@ -1419,11 +1701,77 @@ function StockPage() {
 
       {error && <Alert>{error}</Alert>}
 
+      {alertProducts.length > 0 && (
+        <section className="card narrow" style={{ marginBottom: 16 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginBottom: 10,
+            }}
+          >
+            <div>
+              <strong style={{ display: 'block', fontSize: 14 }}>
+                Perlu Restock ({alertProducts.length} Produk)
+              </strong>
+              <span className="muted-text" style={{ fontSize: 12.5 }}>
+                Produk dengan stok habis atau mendekati batas minimum (≤{' '}
+                {lowStockThreshold})
+              </span>
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Produk</th>
+                  <th>SKU</th>
+                  <th>Sisa Stok</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {alertProducts.map((p) => {
+                  const isSelected =
+                    Number(form.product_id) === Number(p.id) && mode === 'IN';
+                  return (
+                    <tr key={p.id}>
+                      <td>{p.name}</td>
+                      <td className="mono">{p.sku || '-'}</td>
+                      <td>
+                        <span className="stock-low">
+                          {Number(p.stock ?? 0) <= 0
+                            ? 'Habis (0)'
+                            : `${p.stock} unit`}
+                        </span>
+                      </td>
+                      <td className="actions">
+                        <button
+                          type="button"
+                          className={isSelected ? 'primary' : ''}
+                          onClick={() => handlePickAlertProduct(p)}
+                        >
+                          {isSelected ? 'Dipilih' : 'Isi Stok (IN)'}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <section className="card narrow">
         <div className="tabs">
           {['IN', 'OUT', 'ADJUSTMENT'].map((x) => (
             <button
               key={x}
+              type="button"
               className={mode === x ? 'active' : ''}
               onClick={() => setMode(x)}
             >
@@ -1441,9 +1789,19 @@ function StockPage() {
             label="Product"
             value={form.product_id}
             onChange={(v) => setForm({ ...form, product_id: v })}
-            options={products}
+            options={productOptions}
             required
           />
+
+          {selectedProduct && (
+            <p className="hint" style={{ marginTop: -6, marginBottom: 12 }}>
+              Stok saat ini:{' '}
+              <strong>{Number(selectedProduct.stock ?? 0)} unit</strong>
+              {Number(selectedProduct.stock ?? 0) <= Number(lowStockThreshold)
+                ? ' (Perlu restock)'
+                : ''}
+            </p>
+          )}
 
           {mode === 'ADJUSTMENT' ? (
             <Field
@@ -1489,50 +1847,61 @@ function StockHistoryPage() {
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState(emptyPagination);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const load = async (p = page) => {
-    setLoading(true);
-    setError('');
-
-    try {
-      const r = await api.get('/stock-history', {
-        params: {
-          search: search || undefined,
-          type: type || undefined,
-          page: p,
-          per_page: perPage,
-        },
-      });
-
-      setItems(unwrap(r) || []);
-      setPagination(r.data.pagination || emptyPagination);
-    } catch (e) {
-      setError(messageFromError(e));
-      showToast(messageFromError(e), 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    load(page);
-  }, [page, type, perPage]);
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const t = setTimeout(() => {
-      setPage(1);
-      load(1);
-    }, 400);
+      setDebouncedSearch((prev) => {
+        if (prev !== search) {
+          setPage(1);
+        }
+        return search;
+      });
+    }, 350);
 
     return () => clearTimeout(t);
   }, [search]);
+
+  const load = useCallback(
+    async (p = page, signal) => {
+      setLoading(true);
+      setError('');
+
+      try {
+        const r = await api.get('/stock-history', {
+          params: {
+            search: debouncedSearch || undefined,
+            type: type || undefined,
+            page: p,
+            per_page: perPage,
+          },
+          signal,
+        });
+
+        setItems(unwrap(r) || []);
+        setPagination(r.data.pagination || emptyPagination);
+      } catch (e) {
+        if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
+        setError(messageFromError(e));
+        showToast(messageFromError(e), 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [debouncedSearch, type, page, perPage]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(page, controller.signal);
+
+    return () => controller.abort();
+  }, [load, page]);
 
   return (
     <>
@@ -1581,6 +1950,7 @@ function StockHistoryPage() {
           <button
             onClick={() => {
               setSearch('');
+              setDebouncedSearch('');
               setType('');
               setPage(1);
             }}
@@ -1647,10 +2017,19 @@ function StockHistoryPage() {
 |--------------------------------------------------------------------------
 */
 
-function TransactionsPage() {
+function TransactionsPage({
+  canManage,
+  currentUser,
+  initialRestock,
+  onClearInitialRestock,
+  initialStatusFilter,
+  onClearInitialStatusFilter,
+  onRefreshNotifications,
+}) {
   const [items, setItems] = useState([]);
   const [pagination, setPagination] = useState(emptyPagination);
   const [products, setProducts] = useState([]);
+  const [ownerFilter, setOwnerFilter] = useState('all');
 
   const [filters, setFilters] = useState({
     search: '',
@@ -1658,6 +2037,7 @@ function TransactionsPage() {
     type: '',
     per_page: 10,
   });
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState(null);
@@ -1673,7 +2053,28 @@ function TransactionsPage() {
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const loadProducts = async () => {
+  useEffect(() => {
+    if (!initialStatusFilter) return;
+
+    setFilters((prev) => ({ ...prev, status: initialStatusFilter }));
+    setPage(1);
+    onClearInitialStatusFilter?.();
+  }, [initialStatusFilter, onClearInitialStatusFilter]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch((prev) => {
+        if (prev !== filters.search) {
+          setPage(1);
+        }
+        return filters.search;
+      });
+    }, 350);
+
+    return () => clearTimeout(t);
+  }, [filters.search]);
+
+  const loadProducts = useCallback(async () => {
     try {
       const r = await api.get('/products', {
         params: { per_page: 100 },
@@ -1682,52 +2083,67 @@ function TransactionsPage() {
     } catch (e) {
       setError(messageFromError(e));
     }
-  };
-
-  const load = async (p = page) => {
-    setLoading(true);
-    setError('');
-
-    try {
-      const r = await api.get('/transactions', {
-        params: {
-          ...filters,
-          search: filters.search || undefined,
-          status: filters.status || undefined,
-          type: filters.type || undefined,
-          page: p,
-        },
-      });
-
-      setItems(unwrap(r) || []);
-      setPagination(r.data.pagination || emptyPagination);
-    } catch (e) {
-      setError(messageFromError(e));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    loadProducts();
-    load(1);
   }, []);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    load(page);
-  }, [page, filters.status, filters.type, filters.per_page]);
+  const load = useCallback(
+    async (p = page, signal) => {
+      setLoading(true);
+      setError('');
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setPage(1);
-      load(1);
-    }, 400);
+      try {
+        const r = await api.get('/transactions', {
+          params: {
+            search: debouncedSearch || undefined,
+            status: filters.status || undefined,
+            type: filters.type || undefined,
+            per_page: filters.per_page,
+            page: p,
+          },
+          signal,
+        });
 
-    return () => clearTimeout(t);
-  }, [filters.search]);
+        setItems(unwrap(r) || []);
+        setPagination(r.data.pagination || emptyPagination);
+      } catch (e) {
+        if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
+        setError(messageFromError(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [debouncedSearch, filters.status, filters.type, filters.per_page, page]
+  );
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(page, controller.signal);
+
+    return () => controller.abort();
+  }, [load, page]);
+
+  useEffect(() => {
+    if (!initialRestock?.product_id) return;
+
+    setForm({
+      type: 'IN',
+      note: 'Pengajuan restock dari peringatan stok rendah',
+      details: [
+        {
+          product_id: String(initialRestock.product_id),
+          quantity: initialRestock.quantity || 1,
+        },
+      ],
+    });
+    setModal('create');
+
+    if (onClearInitialRestock) {
+      onClearInitialRestock();
+    }
+  }, [initialRestock, onClearInitialRestock]);
 
   const setDetailRow = (idx, key, val) => {
     setForm((f) => ({
@@ -1782,6 +2198,7 @@ function TransactionsPage() {
 
       setModal(null);
       await load(page);
+      onRefreshNotifications?.();
     } catch (e) {
       const errorMessage = messageFromError(e);
       setError(errorMessage);
@@ -1791,14 +2208,16 @@ function TransactionsPage() {
     }
   };
 
-  const action = async (id, path, msg) => {
-    if (!confirm(msg)) return;
+  const action = async (id, path, options) => {
+    const confirmed = await confirmDialog(options);
+    if (!confirmed) return;
     setError('');
 
     try {
       const r = await api.post(`/transactions/${id}/${path}`);
       showToast(r.data.message, 'success');
       await load(page);
+      onRefreshNotifications?.();
     } catch (e) {
       const errorMessage = messageFromError(e);
       setError(errorMessage);
@@ -1807,12 +2226,21 @@ function TransactionsPage() {
   };
 
   const remove = async (id) => {
-    if (!confirm('Hapus draft transaksi ini?')) return;
+    const confirmed = await confirmDialog({
+      title: 'Hapus Draft Transaksi',
+      message: 'Apakah Anda yakin ingin menghapus draft transaksi ini?',
+      confirmText: 'Hapus',
+      variant: 'danger',
+    });
+
+    if (!confirmed) return;
 
     try {
       await api.delete(`/transactions/${id}`);
       setSuccess('Draft berhasil dihapus.');
+      showToast('Draft transaksi berhasil dihapus!', 'success');
       await load(page);
+      onRefreshNotifications?.();
     } catch (e) {
       setError(messageFromError(e));
     }
@@ -1826,6 +2254,295 @@ function TransactionsPage() {
       setError(messageFromError(e));
     }
   };
+
+  const printTransactionSlip = (trx) => {
+    if (!trx) return;
+
+    const printWindow = window.open('', '_blank', 'width=900,height=750');
+
+    if (!printWindow) {
+      setError(
+        'Popup diblokir browser. Izinkan popup untuk mencetak bukti transaksi.'
+      );
+      return;
+    }
+
+    const escapeHtml = (value) =>
+      String(value ?? '-')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const printedAt = new Date().toLocaleString('id-ID', {
+      dateStyle: 'long',
+      timeStyle: 'short',
+    });
+
+    const docHeading =
+      trx.type === 'IN'
+        ? 'BUKTI PENERIMAAN BARANG (STOCK IN)'
+        : 'SURAT JALAN / BUKTI BARANG KELUAR (STOCK OUT)';
+
+    const resolvedCreatorRole =
+      trx.user?.role ||
+      (Number(trx.user?.id ?? trx.user_id) === Number(currentUser?.id)
+        ? currentUser?.role
+        : null) ||
+      (trx.user?.name?.toLowerCase() === 'administrator'
+        ? 'administrator'
+        : trx.user?.name?.toLowerCase() === 'operator'
+          ? 'operator'
+          : null);
+
+    const creatorRoleLabel =
+      resolvedCreatorRole === 'administrator'
+        ? 'Administrator'
+        : resolvedCreatorRole === 'operator'
+          ? 'Operator'
+          : 'Petugas Input';
+
+    const rowsHtml = (trx.details || [])
+      .map(
+        (d, idx) => `
+        <tr>
+          <td class="center">${idx + 1}</td>
+          <td>${escapeHtml(d.product?.name || `Product #${d.product_id}`)}</td>
+          <td class="mono">${escapeHtml(d.product?.sku || '-')}</td>
+          <td class="num">${Number(d.quantity ?? 0).toLocaleString('id-ID')}</td>
+          <td class="num">${escapeHtml(formatRupiah(d.price))}</td>
+          <td class="num"><strong>${escapeHtml(formatRupiah(d.subtotal))}</strong></td>
+        </tr>
+      `
+      )
+      .join('');
+
+    printWindow.document.write(`
+      <!DOCTYPE html>
+      <html lang="id">
+        <head>
+          <meta charset="UTF-8" />
+          <title>Bukti Transaksi ${escapeHtml(trx.transaction_code)}</title>
+          <style>
+            @page {
+              size: A4 portrait;
+              margin: 14mm 15mm;
+            }
+            * {
+              box-sizing: border-box;
+            }
+            body {
+              margin: 0;
+              padding: 0;
+              font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+              color: #0f172a;
+              background: #ffffff;
+              font-size: 12px;
+              line-height: 1.45;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
+            }
+            .slip-header {
+              display: flex;
+              justify-content: space-between;
+              align-items: flex-start;
+              gap: 16px;
+              padding-bottom: 12px;
+              margin-bottom: 16px;
+              border-bottom: 2px solid #0f172a;
+            }
+            .brand {
+              font-size: 10px;
+              font-weight: 700;
+              letter-spacing: 0.08em;
+              text-transform: uppercase;
+              color: #475569;
+              margin-bottom: 4px;
+            }
+            .title {
+              font-size: 17px;
+              font-weight: 700;
+              margin: 0 0 4px;
+            }
+            .code-box {
+              border: 1px solid #94a3b8;
+              background: #f8fafc;
+              border-radius: 6px;
+              padding: 8px 12px;
+              text-align: right;
+            }
+            .code-box strong {
+              display: block;
+              font-family: Consolas, 'Courier New', monospace;
+              font-size: 13px;
+              margin-bottom: 2px;
+            }
+            .meta-grid {
+              display: grid;
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+              gap: 8px 20px;
+              margin-bottom: 16px;
+              padding: 10px 12px;
+              border: 1px solid #cbd5e1;
+              border-radius: 6px;
+              background: #f8fafc;
+            }
+            .meta-item span {
+              color: #475569;
+              display: inline-block;
+              width: 125px;
+            }
+            table {
+              width: 100%;
+              border-collapse: collapse;
+              margin-bottom: 16px;
+            }
+            th, td {
+              border: 1px solid #cbd5e1;
+              padding: 7px 9px;
+              font-size: 11.5px;
+              text-align: left;
+            }
+            th {
+              background: #f1f5f9;
+              font-weight: 700;
+            }
+            .center { text-align: center; }
+            .num {
+              text-align: right;
+              white-space: nowrap;
+              font-variant-numeric: tabular-nums;
+            }
+            .mono {
+              font-family: Consolas, 'Courier New', monospace;
+              font-size: 11px;
+            }
+            .total-row td {
+              background: #f8fafc;
+              font-weight: 700;
+              font-size: 12.5px;
+            }
+            .note-box {
+              border: 1px dashed #cbd5e1;
+              padding: 8px 12px;
+              border-radius: 6px;
+              margin-bottom: 28px;
+              font-size: 11.5px;
+            }
+            .signatures {
+              display: grid;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+              gap: 20px;
+              margin-top: 32px;
+              text-align: center;
+            }
+            .sig-col .sig-space {
+              height: 64px;
+              border-bottom: 1px solid #334155;
+              margin: 0 14px 6px;
+            }
+            .sig-role {
+              font-size: 11px;
+              color: #475569;
+            }
+            .footer {
+              margin-top: 28px;
+              padding-top: 8px;
+              border-top: 1px solid #e2e8f0;
+              display: flex;
+              justify-content: space-between;
+              font-size: 10px;
+              color: #64748b;
+            }
+          </style>
+        </head>
+        <body>
+          <div class="slip-header">
+            <div>
+              <div class="brand">Inventory Stock Management</div>
+              <h1 class="title">${docHeading}</h1>
+              <div>Dokumen Operasional Pergerakan Barang</div>
+            </div>
+            <div class="code-box">
+              <strong>${escapeHtml(trx.transaction_code)}</strong>
+              <span>Status: ${escapeHtml(String(trx.status || '-').toUpperCase())}</span>
+            </div>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item"><span>Tanggal Transaksi</span>: <strong>${escapeHtml(formatDate(trx.created_at))}</strong></div>
+            <div class="meta-item"><span>Tipe Mutasi</span>: <strong>${trx.type === 'IN' ? 'IN (Barang Masuk)' : 'OUT (Barang Keluar)'}</strong></div>
+            <div class="meta-item"><span>Petugas Input</span>: <strong>${escapeHtml(trx.user?.name || currentUser?.name || '-')}</strong></div>
+            <div class="meta-item"><span>Tanggal Cetak</span>: <strong>${escapeHtml(printedAt)}</strong></div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th class="center" style="width: 38px;">No</th>
+                <th>Nama Produk</th>
+                <th>SKU</th>
+                <th class="num">Qty</th>
+                <th class="num">Harga Satuan</th>
+                <th class="num">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+              <tr class="total-row">
+                <td colspan="5" class="num">TOTAL NILAI TRANSAKSI</td>
+                <td class="num">${escapeHtml(formatRupiah(trx.total))}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="note-box">
+            <strong>Catatan Operasional:</strong> ${escapeHtml(trx.note || 'Tidak ada catatan tambahan.')}
+          </div>
+
+          <div class="signatures">
+            <div class="sig-col">
+              <div class="sig-role">Dibuat Oleh (${escapeHtml(creatorRoleLabel)})</div>
+              <div class="sig-space"></div>
+              <strong>${escapeHtml(trx.user?.name || currentUser?.name || 'Petugas Gudang')}</strong>
+            </div>
+            <div class="sig-col">
+              <div class="sig-role">${trx.type === 'IN' ? 'Diserahkan Oleh (Pengirim)' : 'Diterima Oleh (Penerima)'}</div>
+              <div class="sig-space"></div>
+              <strong>( .................................... )</strong>
+            </div>
+            <div class="sig-col">
+              <div class="sig-role">Disetujui Oleh (Administrator)</div>
+              <div class="sig-space"></div>
+              <strong>( .................................... )</strong>
+            </div>
+          </div>
+
+          <div class="footer">
+            <span>Inventory Stock Management • Bukti Transaksi Resmi</span>
+            <span>Dicetak pada ${escapeHtml(printedAt)}</span>
+          </div>
+        </body>
+      </html>
+    `);
+
+    printWindow.document.close();
+    printWindow.focus();
+
+    setTimeout(() => {
+      printWindow.print();
+      printWindow.close();
+    }, 300);
+  };
+
+  const visibleItems = useMemo(() => {
+    if (ownerFilter !== 'mine' || !currentUser?.id) {
+      return items;
+    }
+    return items.filter(
+      (t) => Number(t.user_id ?? t.user?.id) === Number(currentUser.id)
+    );
+  }, [items, ownerFilter, currentUser]);
 
   const totalPreview = useMemo(
     () =>
@@ -1842,7 +2559,11 @@ function TransactionsPage() {
     <>
       <PageTitle
         title="Transactions"
-        subtitle="Alur draft, approval penyelesaian, pembatalan, dan validasi stok."
+        subtitle={
+          canManage
+            ? 'Alur draft, approval penyelesaian (Complete), pembatalan, dan validasi stok.'
+            : 'Input transaksi barang masuk/keluar (Draft) dan cetak bukti serah terima barang.'
+        }
         action={
           <button
             className="primary"
@@ -1901,6 +2622,16 @@ function TransactionsPage() {
           </select>
 
           <select
+            value={ownerFilter}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+          >
+            <option value="all">Semua Petugas</option>
+            <option value="mine">
+              Transaksi Saya ({currentUser?.name || 'Saya'})
+            </option>
+          </select>
+
+          <select
             value={filters.per_page}
             onChange={(e) => {
               setFilters({ ...filters, per_page: Number(e.target.value) });
@@ -1923,6 +2654,7 @@ function TransactionsPage() {
                 <tr>
                   <th>ID</th>
                   <th>Kode</th>
+                  <th>Petugas</th>
                   <th>Tipe</th>
                   <th>Status</th>
                   <th>Total</th>
@@ -1932,15 +2664,16 @@ function TransactionsPage() {
               </thead>
 
               <tbody>
-                {items.length === 0 ? (
+                {visibleItems.length === 0 ? (
                   <tr>
-                    <td colSpan="7">Tidak ada transaksi.</td>
+                    <td colSpan="8">Tidak ada transaksi.</td>
                   </tr>
                 ) : (
-                  items.map((t) => (
+                  visibleItems.map((t) => (
                     <tr key={t.id}>
                       <td className="mono">{t.id}</td>
                       <td className="mono">{t.transaction_code}</td>
+                      <td>{t.user?.name || '-'}</td>
                       <td>
                         <span className={`badge ${t.type.toLowerCase()}`}>
                           {t.type}
@@ -1974,26 +2707,32 @@ function TransactionsPage() {
                               Edit
                             </button>
 
-                            <button
-                              className="success-text"
-                              onClick={() =>
-                                action(
-                                  t.id,
-                                  'complete',
-                                  'Complete transaksi ini?'
-                                )
-                              }
-                            >
-                              Complete
-                            </button>
+                            {canManage && (
+                              <button
+                                className="success-text"
+                                onClick={() =>
+                                  action(t.id, 'complete', {
+                                    title: 'Selesaikan Transaksi',
+                                    message:
+                                      'Apakah Anda yakin ingin menyelesaikan transaksi ini? Stok barang akan diperbarui.',
+                                    confirmText: 'Complete',
+                                    variant: 'primary',
+                                  })
+                                }
+                              >
+                                Complete
+                              </button>
+                            )}
 
                             <button
                               onClick={() =>
-                                action(
-                                  t.id,
-                                  'cancel',
-                                  'Cancel transaksi draft ini?'
-                                )
+                                action(t.id, 'cancel', {
+                                  title: 'Batalkan Transaksi',
+                                  message:
+                                    'Apakah Anda yakin ingin membatalkan transaksi draft ini?',
+                                  confirmText: 'Batalkan',
+                                  variant: 'danger',
+                                })
                               }
                             >
                               Cancel
@@ -2023,7 +2762,7 @@ function TransactionsPage() {
         <Modal
           title={
             modal === 'create'
-              ? 'Buat Transaksi Draft'
+              ? 'Buat Draft Transaksi'
               : 'Edit Draft Transaksi'
           }
           onClose={() => setModal(null)}
@@ -2105,10 +2844,19 @@ function TransactionsPage() {
         >
           <div className="detail-summary">
             <p>
+              <b>Petugas:</b> {detail.user?.name || '-'}
+            </p>
+            <p>
               <b>Tipe:</b> {detail.type}
             </p>
             <p>
               <b>Status:</b> {detail.status}
+              {!canManage && detail.status === 'draft' && (
+                <span className="muted-text">
+                  {' '}
+                  (Menunggu persetujuan Complete dari Administrator)
+                </span>
+              )}
             </p>
             <p>
               <b>Total:</b> {formatRupiah(detail.total)}
@@ -2152,6 +2900,20 @@ function TransactionsPage() {
               {formatDate(l.created_at)}
             </div>
           ))}
+
+          <div className="form-actions" style={{ marginTop: 16 }}>
+            <button type="button" onClick={() => setDetail(null)}>
+              Tutup
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => printTransactionSlip(detail)}
+            >
+              <Icon name="printer" size={14} />
+              <span>Cetak Bukti / Surat Jalan</span>
+            </button>
+          </div>
         </Modal>
       )}
     </>
@@ -2275,8 +3037,9 @@ function ReportPage() {
 
   const exportReport = async (format) => {
     if (mode !== 'period' || !report) {
-      setError('Export hanya tersedia untuk laporan periode.');
-      window.alert('Export hanya tersedia untuk laporan periode.');
+      const msg = 'Export hanya tersedia untuk laporan periode.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -2312,14 +3075,16 @@ function ReportPage() {
 
       window.URL.revokeObjectURL(url);
 
-      if (format === 'pdf') {
-        window.alert('Laporan PDF berhasil diunduh!');
-      } else {
-        window.alert('Laporan Excel berhasil diunduh!');
-      }
+      showToast(
+        format === 'pdf'
+          ? 'Laporan PDF berhasil diunduh!'
+          : 'Laporan Excel berhasil diunduh!',
+        'success'
+      );
     } catch (e) {
-      setError('Gagal mengunduh laporan. Silakan coba lagi.');
-      window.alert('Gagal mengunduh laporan. Silakan coba lagi.');
+      const msg = 'Gagal mengunduh laporan. Silakan coba lagi.';
+      setError(msg);
+      showToast(msg, 'error');
       console.error('Export error:', e);
     }
   };
@@ -2333,9 +3098,7 @@ function ReportPage() {
       : [];
 
   const printReport = () => {
-    const reportElement = document.getElementById('report-print-area');
-
-    if (!reportElement) return;
+    if (!report) return;
 
     const printWindow = window.open('', '_blank', 'width=1100,height=800');
 
@@ -2346,6 +3109,210 @@ function ReportPage() {
       return;
     }
 
+    const escapeHtml = (value) =>
+      String(value ?? '-')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const printedAt = new Date().toLocaleString('id-ID', {
+      dateStyle: 'long',
+      timeStyle: 'short',
+    });
+
+    const periodText =
+      mode === 'daily'
+        ? `Tanggal: ${escapeHtml(report.date)}`
+        : `Periode: ${escapeHtml(report.date_from)} s/d ${escapeHtml(report.date_to)}`;
+
+    const filterTypeText =
+      report.filter?.type === 'all' || !report.filter?.type
+        ? 'Semua Tipe (IN & OUT)'
+        : escapeHtml(report.filter.type);
+
+    const viewText = view === 'summary' ? 'Summary (Ringkasan)' : 'Detail';
+
+    const pctChange =
+      statistics?.percentage_change === null ||
+      statistics?.percentage_change === undefined
+        ? 'N/A'
+        : `${Number(statistics.percentage_change) > 0 ? '+' : ''}${Number(
+            statistics.percentage_change
+          ).toLocaleString('id-ID', {
+            maximumFractionDigits: 2,
+          })}%`;
+
+    const summarySection = summary
+      ? `
+        <div class="section">
+          <div class="section-title">Ringkasan Operasional</div>
+          <div class="kpi-grid-4">
+            <div class="kpi-card">
+              <span class="kpi-label">Total Transaksi</span>
+              <strong class="kpi-value">${Number(summary.total_transactions ?? 0).toLocaleString('id-ID')}</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Total Barang Masuk (IN)</span>
+              <strong class="kpi-value text-in">${Number(summary.total_in ?? 0).toLocaleString('id-ID')}</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Total Barang Keluar (OUT)</span>
+              <strong class="kpi-value text-out">${Number(summary.total_out ?? 0).toLocaleString('id-ID')}</strong>
+            </div>
+            <div class="kpi-card highlight">
+              <span class="kpi-label">Total Nilai Transaksi</span>
+              <strong class="kpi-value">${escapeHtml(formatRupiah(summary.total_value))}</strong>
+            </div>
+          </div>
+          ${
+            mode === 'period'
+              ? `
+            <div class="kpi-grid-3">
+              <div class="kpi-card">
+                <span class="kpi-label">Rata-rata Nilai</span>
+                <strong class="kpi-value">${escapeHtml(formatRupiah(summary.average_value))}</strong>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">Transaksi Tertinggi</span>
+                <strong class="kpi-value">${escapeHtml(formatRupiah(summary.highest_value))}</strong>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-label">Transaksi Terendah</span>
+                <strong class="kpi-value">${escapeHtml(formatRupiah(summary.lowest_value))}</strong>
+              </div>
+            </div>
+          `
+              : ''
+          }
+        </div>
+      `
+      : '';
+
+    const statisticsSection = statistics
+      ? `
+        <div class="section">
+          <div class="section-title">Perbandingan Statistik Periode</div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Metrik</th>
+                <th class="num">Periode Sekarang</th>
+                <th class="num">Periode Sebelumnya</th>
+                <th class="num">Perubahan Nilai</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Jumlah Transaksi</strong></td>
+                <td class="num">${Number(statistics.current_period?.total_transactions ?? 0).toLocaleString('id-ID')} transaksi</td>
+                <td class="num">${Number(statistics.previous_period?.total_transactions ?? 0).toLocaleString('id-ID')} transaksi</td>
+                <td class="num" rowspan="2" style="vertical-align: middle;">
+                  <span class="change-pill">${escapeHtml(pctChange)}</span>
+                </td>
+              </tr>
+              <tr>
+                <td><strong>Total Nilai Transaksi</strong></td>
+                <td class="num"><strong>${escapeHtml(formatRupiah(statistics.current_period?.total_value))}</strong></td>
+                <td class="num">${escapeHtml(formatRupiah(statistics.previous_period?.total_value))}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      `
+      : '';
+
+    const transactionRows = transactions
+      .map(
+        (trx, idx) => `
+        <tr>
+          <td class="center">${idx + 1}</td>
+          <td class="mono">${escapeHtml(trx.transaction_code)}</td>
+          <td>${escapeHtml(trx.user?.name || '-')}</td>
+          <td class="center"><span class="pill">${escapeHtml(trx.type)}</span></td>
+          <td class="center">${escapeHtml(trx.status)}</td>
+          <td class="num">${escapeHtml(formatRupiah(trx.total))}</td>
+          <td>${escapeHtml(formatDate(trx.created_at))}</td>
+        </tr>
+      `
+      )
+      .join('');
+
+    const transactionsSection = `
+      <div class="section">
+        <div class="section-title">Detail Transaksi</div>
+        ${
+          transactions.length === 0
+            ? `<div class="empty-note">${
+                mode === 'period' && view === 'summary'
+                  ? 'Laporan dicetak dalam mode <strong>Summary</strong>. Pilih tampilan <strong>Detail</strong> pada filter laporan untuk menampilkan daftar rincian transaksi.'
+                  : 'Tidak ada data transaksi pada periode yang dipilih.'
+              }</div>`
+            : `
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="center" style="width: 36px;">No</th>
+                    <th>Kode Transaksi</th>
+                    <th>Petugas</th>
+                    <th class="center">Tipe</th>
+                    <th class="center">Status</th>
+                    <th class="num">Total</th>
+                    <th>Tanggal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${transactionRows}
+                </tbody>
+              </table>
+            `
+        }
+      </div>
+    `;
+
+    const productDetailRows =
+      mode === 'period' && view === 'detail' && transactions.length > 0
+        ? transactions
+            .flatMap((trx) =>
+              (trx.details || []).map(
+                (d) => `
+                <tr>
+                  <td class="mono">${escapeHtml(trx.transaction_code)}</td>
+                  <td>${escapeHtml(d.product?.name || `Product #${d.product_id}`)}</td>
+                  <td class="mono">${escapeHtml(d.product?.sku || '-')}</td>
+                  <td class="num">${Number(d.quantity ?? 0).toLocaleString('id-ID')}</td>
+                  <td class="num">${escapeHtml(formatRupiah(d.price))}</td>
+                  <td class="num">${escapeHtml(formatRupiah(d.subtotal))}</td>
+                </tr>
+              `
+              )
+            )
+            .join('')
+        : '';
+
+    const productDetailSection = productDetailRows
+      ? `
+        <div class="section">
+          <div class="section-title">Rincian Item Produk</div>
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Kode Transaksi</th>
+                <th>Nama Produk</th>
+                <th>SKU</th>
+                <th class="num">Qty</th>
+                <th class="num">Harga Satuan</th>
+                <th class="num">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${productDetailRows}
+            </tbody>
+          </table>
+        </div>
+      `
+      : '';
+
     printWindow.document.write(`
       <!DOCTYPE html>
       <html lang="id">
@@ -2353,95 +3320,222 @@ function ReportPage() {
           <meta charset="UTF-8" />
           <title>Laporan Inventory Stock Management</title>
           <style>
-            * { box-sizing: border-box; }
+            @page {
+              size: A4 portrait;
+              margin: 14mm 15mm;
+            }
+            * {
+              box-sizing: border-box;
+            }
             body {
               margin: 0;
-              padding: 30px;
-              font-family: Arial, Helvetica, sans-serif;
-              color: #111827;
+              padding: 0;
+              font-family: 'Segoe UI', Arial, Helvetica, sans-serif;
+              color: #0f172a;
               background: #ffffff;
+              font-size: 12px;
+              line-height: 1.45;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
             }
-            h1, h2, h3, h4, p { margin-top: 0; }
-            h2 { margin-bottom: 6px; }
-            h3 { margin-top: 24px; margin-bottom: 12px; }
-            .report-header {
+            .doc-header {
               display: flex;
               justify-content: space-between;
-              gap: 20px;
-              padding-bottom: 18px;
-              margin-bottom: 24px;
-              border-bottom: 2px solid #111827;
+              align-items: flex-start;
+              gap: 16px;
+              padding-bottom: 14px;
+              margin-bottom: 18px;
+              border-bottom: 2px solid #0f172a;
             }
-            .report-header p { margin-bottom: 5px; color: #4b5563; }
-            .report-status {
-              border: 1px solid #9ca3af;
+            .doc-brand {
+              font-size: 10px;
+              font-weight: 700;
+              letter-spacing: 0.08em;
+              text-transform: uppercase;
+              color: #475569;
+              margin-bottom: 4px;
+            }
+            .doc-title {
+              font-size: 20px;
+              font-weight: 700;
+              margin: 0 0 6px;
+              color: #0f172a;
+            }
+            .doc-meta-list {
+              font-size: 11.5px;
+              color: #334155;
+            }
+            .doc-meta-list span {
+              display: inline-block;
+              margin-right: 14px;
+            }
+            .doc-badge-box {
+              text-align: right;
+              border: 1px solid #cbd5e1;
+              background: #f8fafc;
               border-radius: 6px;
-              padding: 6px 12px;
-              height: fit-content;
-              font-size: 12px;
+              padding: 8px 12px;
+              min-width: 170px;
             }
-            .stats-grid {
+            .doc-badge-title {
+              font-size: 10px;
+              font-weight: 700;
+              text-transform: uppercase;
+              letter-spacing: 0.06em;
+              color: #0f172a;
+              margin-bottom: 2px;
+            }
+            .doc-badge-sub {
+              font-size: 10.5px;
+              color: #475569;
+            }
+            .section {
+              margin-bottom: 18px;
+              break-inside: avoid;
+            }
+            .section-title {
+              font-size: 12.5px;
+              font-weight: 700;
+              text-transform: uppercase;
+              letter-spacing: 0.04em;
+              color: #1e293b;
+              margin-bottom: 8px;
+              padding-bottom: 4px;
+              border-bottom: 1px solid #e2e8f0;
+            }
+            .kpi-grid-4 {
               display: grid;
               grid-template-columns: repeat(4, minmax(0, 1fr));
-              gap: 12px;
-              margin-bottom: 24px;
+              gap: 8px;
+              margin-bottom: 8px;
             }
-            .stat-card {
-              border: 1px solid #d1d5db;
-              border-radius: 8px;
-              padding: 14px;
+            .kpi-grid-3 {
+              display: grid;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+              gap: 8px;
             }
-            .stat-card span {
+            .kpi-card {
+              border: 1px solid #cbd5e1;
+              border-radius: 6px;
+              padding: 9px 11px;
+              background: #ffffff;
+            }
+            .kpi-card.highlight {
+              background: #f8fafc;
+              border-color: #94a3b8;
+            }
+            .kpi-label {
               display: block;
-              color: #6b7280;
-              font-size: 12px;
-              margin-bottom: 7px;
+              font-size: 10.5px;
+              color: #475569;
+              margin-bottom: 4px;
             }
-            .stat-card strong { display: block; font-size: 18px; }
-            .report-statistics {
-              border: 1px solid #d1d5db;
-              padding: 18px;
-              margin-bottom: 24px;
+            .kpi-value {
+              display: block;
+              font-size: 13.5px;
+              font-weight: 700;
+              color: #0f172a;
+              white-space: nowrap;
+              font-variant-numeric: tabular-nums;
             }
-            table {
+            .text-in {
+              color: #15803d;
+            }
+            .text-out {
+              color: #b91c1c;
+            }
+            .data-table {
               width: 100%;
               border-collapse: collapse;
-              margin-bottom: 20px;
             }
-            th, td {
-              border: 1px solid #d1d5db;
-              padding: 8px;
+            .data-table th,
+            .data-table td {
+              border: 1px solid #cbd5e1;
+              padding: 7px 9px;
               text-align: left;
-              font-size: 12px;
+              font-size: 11px;
               vertical-align: top;
             }
-            th { background: #f3f4f6; font-weight: 700; }
-            .badge {
+            .data-table th {
+              background: #f1f5f9;
+              font-weight: 700;
+              color: #1e293b;
+            }
+            .data-table tr {
+              break-inside: avoid;
+            }
+            .num {
+              text-align: right !important;
+              white-space: nowrap;
+              font-variant-numeric: tabular-nums;
+            }
+            .center {
+              text-align: center !important;
+            }
+            .mono {
+              font-family: Consolas, 'Courier New', monospace;
+              font-size: 10.5px;
+            }
+            .pill,
+            .change-pill {
               display: inline-block;
-              padding: 3px 8px;
-              border: 1px solid #9ca3af;
+              padding: 2px 8px;
               border-radius: 999px;
+              border: 1px solid #94a3b8;
+              background: #f8fafc;
+              font-size: 10px;
+              font-weight: 700;
+            }
+            .empty-note {
+              border: 1px dashed #cbd5e1;
+              background: #f8fafc;
+              border-radius: 6px;
+              padding: 10px 12px;
+              color: #475569;
               font-size: 11px;
             }
-            .report-footer {
+            .doc-footer {
               display: flex;
               justify-content: space-between;
-              border-top: 1px solid #d1d5db;
-              margin-top: 30px;
-              padding-top: 12px;
-              color: #6b7280;
-              font-size: 11px;
-            }
-            @media print {
-              body { padding: 15px; }
-              .report-statistics { break-inside: avoid; }
-              table { break-inside: auto; }
-              tr { break-inside: avoid; break-after: auto; }
+              align-items: center;
+              margin-top: 24px;
+              padding-top: 10px;
+              border-top: 1px solid #cbd5e1;
+              font-size: 10.5px;
+              color: #64748b;
             }
           </style>
         </head>
         <body>
-          ${reportElement.innerHTML}
+          <div class="doc-header">
+            <div>
+              <div class="doc-brand">Inventory Stock Management</div>
+              <h1 class="doc-title">Laporan Operasional Inventory</h1>
+              <div class="doc-meta-list">
+                <span>${periodText}</span>
+                ${
+                  mode === 'period'
+                    ? `<span>• Tipe: <strong>${filterTypeText}</strong></span>
+                       <span>• Tampilan: <strong>${viewText}</strong></span>`
+                    : ''
+                }
+              </div>
+            </div>
+            <div class="doc-badge-box">
+              <div class="doc-badge-title">Dokumen Laporan</div>
+              <div class="doc-badge-sub">Dicetak: ${escapeHtml(printedAt)}</div>
+            </div>
+          </div>
+
+          ${summarySection}
+          ${statisticsSection}
+          ${transactionsSection}
+          ${productDetailSection}
+
+          <div class="doc-footer">
+            <span>Inventory Stock Management • Sistem Manajemen Stok</span>
+            <span>Dicetak pada ${escapeHtml(printedAt)}</span>
+          </div>
         </body>
       </html>
     `);
@@ -2562,10 +3656,6 @@ function ReportPage() {
         </div>
       </section>
 
-      {loading && (
-        <div className="loading-message">Memuat laporan...</div>
-      )}
-
       {loading ? (
         <section className="card">
           <p className="muted-text">Memuat preview laporan...</p>
@@ -2657,7 +3747,9 @@ function ReportPage() {
                   />
                   <Stat
                     title="Nilai Periode Sebelumnya"
-                    value={formatRupiah(statistics.previous_period?.total_value)}
+                    value={formatRupiah(
+                      statistics.previous_period?.total_value
+                    )}
                   />
                   <Stat
                     title="Perubahan Nilai"
@@ -2713,7 +3805,9 @@ function ReportPage() {
                             {transaction.status}
                           </span>
                         </td>
-                        <td className="num">{formatRupiah(transaction.total)}</td>
+                        <td className="num">
+                          {formatRupiah(transaction.total)}
+                        </td>
                         <td>{formatDate(transaction.created_at)}</td>
                       </tr>
                     ))}
@@ -2745,15 +3839,23 @@ function ReportPage() {
                         {transactions.flatMap((transaction) =>
                           (transaction.details || []).map((detail) => (
                             <tr key={`${transaction.id}-${detail.id}`}>
-                              <td className="mono">{transaction.transaction_code}</td>
+                              <td className="mono">
+                                {transaction.transaction_code}
+                              </td>
                               <td>
                                 {detail.product?.name ||
                                   `Product #${detail.product_id}`}
                               </td>
-                              <td className="mono">{detail.product?.sku || '-'}</td>
+                              <td className="mono">
+                                {detail.product?.sku || '-'}
+                              </td>
                               <td className="num">{detail.quantity}</td>
-                              <td className="num">{formatRupiah(detail.price)}</td>
-                              <td className="num">{formatRupiah(detail.subtotal)}</td>
+                              <td className="num">
+                                {formatRupiah(detail.price)}
+                              </td>
+                              <td className="num">
+                                {formatRupiah(detail.subtotal)}
+                              </td>
                             </tr>
                           ))
                         )}
@@ -2788,14 +3890,145 @@ function ReportPage() {
 */
 
 function App() {
-  const [token, setToken] = useState(localStorage.getItem('token'));
-  const [user, setUser] = useState(null);
+  const [token, setToken] = useState(() => localStorage.getItem('token'));
+  const [user, setUser] = useState(() => readStoredUser());
   const [view, setView] = useState('dashboard');
   const [viewHistory, setViewHistory] = useState([]);
-  const [booting, setBooting] = useState(Boolean(token));
+  const [booting, setBooting] = useState(() =>
+    Boolean(localStorage.getItem('token') && !readStoredUser())
+  );
   const [authError, setAuthError] = useState('');
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [toast, setToast] = useState(null);
+  const [confirmState, setConfirmState] = useState(null);
+  const [restockItem, setRestockItem] = useState(null);
+  const [trxPresetStatus, setTrxPresetStatus] = useState('');
+
+  const [notifications, setNotifications] = useState({
+    draftTransactions: 0,
+    lowStock: 0,
+    outOfStock: 0,
+    lowStockThreshold: 5,
+    lowStockNames: [],
+  });
+
+  const prevDraftCountRef = useRef(null);
+
+  const handleUserUpdate = useCallback((nextUser) => {
+    setUser(nextUser);
+    if (nextUser) {
+      localStorage.setItem('user', JSON.stringify(nextUser));
+    } else {
+      localStorage.removeItem('user');
+    }
+  }, []);
+
+  const handleSyncDashboardStats = useCallback((dashPayload) => {
+    if (!dashPayload) return;
+
+    const lowNames = Array.isArray(dashPayload.low_stock_products)
+      ? dashPayload.low_stock_products.map(
+          (p) => `${p.name} (sisa ${p.stock})`
+        )
+      : [];
+
+    setNotifications((prev) => ({
+      ...prev,
+      lowStock: Number(dashPayload.low_stock_count || 0),
+      outOfStock: Number(dashPayload.out_of_stock_count || 0),
+      lowStockThreshold: Number(
+        dashPayload.low_stock_threshold ?? prev.lowStockThreshold ?? 5
+      ),
+      lowStockNames: lowNames,
+    }));
+  }, []);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!token || !user) return;
+
+    const [trxRes, dashRes] = await Promise.allSettled([
+      api.get('/transactions', {
+        params: { status: 'draft', per_page: 1 },
+      }),
+      api.get('/dashboard', {
+        params: { period: '7days' },
+      }),
+    ]);
+
+    let nextDraftCount = 0;
+
+    if (trxRes.status === 'fulfilled') {
+      const payload = trxRes.value?.data;
+      nextDraftCount = Number(
+        payload?.pagination?.total ??
+          (Array.isArray(unwrap(trxRes.value))
+            ? unwrap(trxRes.value).length
+            : 0)
+      );
+    }
+
+    let nextLowStock = 0;
+    let nextOutOfStock = 0;
+    let nextThreshold = 5;
+    let nextLowNames = [];
+
+    if (dashRes.status === 'fulfilled') {
+      const dash = unwrap(dashRes.value);
+      nextLowStock = Number(dash?.low_stock_count || 0);
+      nextOutOfStock = Number(dash?.out_of_stock_count || 0);
+      nextThreshold = Number(dash?.low_stock_threshold ?? 5);
+      nextLowNames = Array.isArray(dash?.low_stock_products)
+        ? dash.low_stock_products.map((p) => `${p.name} (sisa ${p.stock})`)
+        : [];
+    }
+
+    if (
+      user.role === 'administrator' &&
+      prevDraftCountRef.current !== null &&
+      nextDraftCount > prevDraftCountRef.current
+    ) {
+      const diff = nextDraftCount - prevDraftCountRef.current;
+      showToast(
+        `Ada ${diff} permintaan transaksi draft baru menunggu approval!`,
+        'error'
+      );
+    }
+
+    prevDraftCountRef.current = nextDraftCount;
+
+    setNotifications((prev) => ({
+      draftTransactions:
+        trxRes.status === 'fulfilled'
+          ? nextDraftCount
+          : prev.draftTransactions,
+      lowStock: dashRes.status === 'fulfilled' ? nextLowStock : prev.lowStock,
+      outOfStock:
+        dashRes.status === 'fulfilled' ? nextOutOfStock : prev.outOfStock,
+      lowStockThreshold:
+        dashRes.status === 'fulfilled'
+          ? nextThreshold
+          : prev.lowStockThreshold,
+      lowStockNames:
+        dashRes.status === 'fulfilled' ? nextLowNames : prev.lowStockNames,
+    }));
+  }, [token, user]);
+
+  useEffect(() => {
+    if (!token || !user) {
+      prevDraftCountRef.current = null;
+      return undefined;
+    }
+
+    refreshNotifications();
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications();
+      }
+    }, 30000);
+
+    return () => clearInterval(interval);
+  }, [token, user, refreshNotifications]);
 
   useEffect(() => {
     const handleToast = (event) => {
@@ -2810,11 +4043,47 @@ function App() {
   }, []);
 
   useEffect(() => {
+    const handleConfirm = (event) => {
+      setConfirmState(event.detail);
+    };
+
+    window.addEventListener('app-confirm', handleConfirm);
+
+    return () => {
+      window.removeEventListener('app-confirm', handleConfirm);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!confirmState) return undefined;
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        confirmState.resolve(false);
+        setConfirmState(null);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [confirmState]);
+
+  const closeConfirm = (result) => {
+    if (confirmState?.resolve) {
+      confirmState.resolve(result);
+    }
+    setConfirmState(null);
+  };
+
+  useEffect(() => {
     if (!toast) return undefined;
 
     const timeoutId = window.setTimeout(() => {
       setToast(null);
-    }, 3000);
+    }, 3500);
 
     return () => window.clearTimeout(timeoutId);
   }, [toast]);
@@ -2832,6 +4101,14 @@ function App() {
     setViewHistory((prev) => [...prev, view]);
     setView(nextView);
     scrollToTop();
+  };
+
+  const handleQuickRestock = (product) => {
+    setRestockItem({
+      product_id: product.id,
+      quantity: 1,
+    });
+    navigateTo('transactions');
   };
 
   const goBack = () => {
@@ -2859,25 +4136,26 @@ function App() {
 
   useEffect(() => {
     if (!token) {
-      setUser(null);
+      handleUserUpdate(null);
       setBooting(false);
       return undefined;
     }
 
     let ignore = false;
-    setBooting(true);
+    setBooting(!readStoredUser());
     setAuthError('');
 
     api
       .get('/profile')
       .then((r) => {
         if (ignore) return;
-        setUser(r.data.user);
+        handleUserUpdate(r.data.user);
         setBooting(false);
       })
       .catch((e) => {
         if (ignore) return;
         localStorage.removeItem('token');
+        handleUserUpdate(null);
         setToken(null);
         setBooting(false);
         setAuthError(messageFromError(e));
@@ -2886,7 +4164,7 @@ function App() {
     return () => {
       ignore = true;
     };
-  }, [token]);
+  }, [token, handleUserUpdate]);
 
   const logout = async () => {
     try {
@@ -2895,10 +4173,79 @@ function App() {
       // abaikan error server saat logout
     } finally {
       localStorage.removeItem('token');
+      handleUserUpdate(null);
       setToken(null);
-      setUser(null);
       setView('dashboard');
       setViewHistory([]);
+      setRestockItem(null);
+      setNotifications({
+        draftTransactions: 0,
+        lowStock: 0,
+        outOfStock: 0,
+        lowStockThreshold: 5,
+        lowStockNames: [],
+      });
+    }
+  };
+
+  const admin = user?.role === 'administrator';
+
+  const notificationItems = useMemo(() => {
+    const list = [];
+
+    if (notifications.draftTransactions > 0) {
+      list.push({
+        id: 'draft-trx',
+        targetView: 'transactions',
+        presetStatus: 'draft',
+        title: admin
+          ? 'Permintaan Transaksi Draft'
+          : 'Transaksi Draft Menunggu Approval',
+        description: admin
+          ? `${notifications.draftTransactions} transaksi draft menunggu persetujuan Complete.`
+          : `${notifications.draftTransactions} draft transaksi belum diselesaikan Administrator.`,
+        count: notifications.draftTransactions,
+      });
+    }
+
+    if (notifications.outOfStock > 0) {
+      list.push({
+        id: 'out-of-stock',
+        targetView: admin ? 'stock' : 'products',
+        title: 'Produk Stok Habis',
+        description: `${notifications.outOfStock} produk memiliki stok 0 dan perlu segera diisi ulang.`,
+        count: notifications.outOfStock,
+      });
+    }
+
+    if (notifications.lowStock > 0) {
+      const previewNames =
+        notifications.lowStockNames?.length > 0
+          ? `: ${notifications.lowStockNames.slice(0, 3).join(', ')}${
+              notifications.lowStockNames.length > 3 ? ', ...' : ''
+            }`
+          : '.';
+
+      list.push({
+        id: 'low-stock',
+        targetView: admin ? 'stock' : 'products',
+        title: 'Peringatan Stok Rendah',
+        description: `${notifications.lowStock} produk mendekati batas minimum stok${previewNames}`,
+        count: notifications.lowStock,
+      });
+    }
+
+    return list;
+  }, [notifications, admin]);
+
+  const handleNotificationSelect = (item) => {
+    if (item.presetStatus) {
+      setTrxPresetStatus(item.presetStatus);
+    }
+    if (item.targetView === view) {
+      scrollToTop();
+    } else {
+      navigateTo(item.targetView);
     }
   };
 
@@ -2914,8 +4261,6 @@ function App() {
     return <LoginPage onSuccess={setToken} />;
   }
 
-  const admin = user?.role === 'administrator';
-
   const nav = [
     {
       id: 'dashboard',
@@ -2929,14 +4274,15 @@ function App() {
       icon: 'reports',
       section: 'OVERVIEW',
     },
+    {
+      id: 'products',
+      label: 'Products',
+      icon: 'products',
+      section: 'INVENTORY',
+      badge: notifications.outOfStock,
+    },
     ...(admin
       ? [
-          {
-            id: 'products',
-            label: 'Products',
-            icon: 'products',
-            section: 'INVENTORY',
-          },
           {
             id: 'categories',
             label: 'Categories',
@@ -2974,6 +4320,7 @@ function App() {
       label: 'Transactions',
       icon: 'transactions',
       section: 'OPERATIONS',
+      badge: notifications.draftTransactions,
     },
     {
       id: 'profile',
@@ -2988,25 +4335,55 @@ function App() {
   let content;
 
   if (view === 'dashboard') {
-    content = <Dashboard user={user} />;
+    content = (
+      <Dashboard
+        user={user}
+        onQuickRestock={handleQuickRestock}
+        onSyncDashboardStats={handleSyncDashboardStats}
+      />
+    );
   } else if (view === 'reports') {
     content = <ReportPage />;
   } else if (view === 'products') {
-    content = <ProductPage canManage={admin} />;
-  } else if (['categories', 'suppliers', 'warehouses'].includes(view)) {
+    content = (
+      <ProductPage
+        canManage={admin}
+        onRefreshNotifications={refreshNotifications}
+      />
+    );
+  } else if (
+    admin &&
+    ['categories', 'suppliers', 'warehouses'].includes(view)
+  ) {
     content = <MasterPage type={view} canManage={admin} />;
-  } else if (view === 'stock') {
-    content = <StockPage />;
+  } else if (admin && view === 'stock') {
+    content = (
+      <StockPage
+        onRefreshNotifications={refreshNotifications}
+        lowStockThreshold={notifications.lowStockThreshold}
+      />
+    );
   } else if (view === 'history') {
     content = <StockHistoryPage />;
   } else if (view === 'transactions') {
-    content = <TransactionsPage />;
+    content = (
+      <TransactionsPage
+        canManage={admin}
+        currentUser={user}
+        initialRestock={restockItem}
+        onClearInitialRestock={() => setRestockItem(null)}
+        initialStatusFilter={trxPresetStatus}
+        onClearInitialStatusFilter={() => setTrxPresetStatus('')}
+        onRefreshNotifications={refreshNotifications}
+      />
+    );
   } else {
     content = (
       <ProfilePage
         user={user}
-        onNavigate={navigateTo}
         onLogout={logout}
+        onNavigate={navigateTo}
+        onUserUpdate={handleUserUpdate}
       />
     );
   }
@@ -3015,16 +4392,23 @@ function App() {
     <>
       <AppShell
         user={user}
-        nav={nav}
         view={view}
         currentLabel={currentPage?.label}
+        nav={nav}
         onNavigate={navigateTo}
-        onBack={goBack}
         canGoBack={viewHistory.length > 0}
+        onBack={goBack}
         onLogout={logout}
       >
         {content}
       </AppShell>
+
+      <NotificationCenter
+        items={notificationItems}
+        onSelect={handleNotificationSelect}
+      />
+
+      <ConfirmModal state={confirmState} onClose={closeConfirm} />
 
       {toast && (
         <div

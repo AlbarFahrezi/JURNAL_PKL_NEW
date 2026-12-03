@@ -1,4 +1,8 @@
+import { useEffect, useRef, useState } from 'react';
+import api from './services/api';
 import Icon from './Icons';
+
+const CROP_VIEWPORT_SIZE = 260;
 
 function formatDate(value) {
   if (!value) return '-';
@@ -9,11 +13,108 @@ function formatDate(value) {
   }
 }
 
-export default function ProfilePage({ user, onNavigate, onLogout }) {
-  const isAdmin = user?.role === 'administrator';
+function showToast(message, type = 'success') {
+  window.dispatchEvent(
+    new CustomEvent('app-toast', {
+      detail: { message, type },
+    })
+  );
+}
+
+function messageFromError(error) {
+  const data = error?.response?.data;
+  if (data?.errors) {
+    return Object.values(data.errors).flat().join(' ');
+  }
+  return data?.message || error?.message || 'Gagal memperbarui profil.';
+}
+
+function clampCropOffset(x, y, zoom, naturalSize) {
+  if (!naturalSize.width || !naturalSize.height) {
+    return { x: 0, y: 0 };
+  }
+
+  const baseScale = Math.max(
+    CROP_VIEWPORT_SIZE / naturalSize.width,
+    CROP_VIEWPORT_SIZE / naturalSize.height
+  );
+  const scale = baseScale * zoom;
+
+  const maxOffsetX = Math.max(
+    0,
+    (naturalSize.width * scale - CROP_VIEWPORT_SIZE) / 2
+  );
+  const maxOffsetY = Math.max(
+    0,
+    (naturalSize.height * scale - CROP_VIEWPORT_SIZE) / 2
+  );
+
+  return {
+    x: Math.min(maxOffsetX, Math.max(-maxOffsetX, x)),
+    y: Math.min(maxOffsetY, Math.max(-maxOffsetY, y)),
+  };
+}
+
+export default function ProfilePage({
+  user,
+  onUserUpdate,
+  onNavigate,
+  onLogout,
+}) {
+  const [currentUser, setCurrentUser] = useState(user);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(user?.name || '');
+  const [avatarFile, setAvatarFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
+  const [error, setError] = useState('');
+
+  // State untuk modal crop (geser & zoom foto)
+  const [cropImageSrc, setCropImageSrc] = useState('');
+  const [cropNaturalSize, setCropNaturalSize] = useState({
+    width: 0,
+    height: 0,
+  });
+  const [cropZoom, setCropZoom] = useState(1);
+  const [cropOffset, setCropOffset] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+
+  const fileInputRef = useRef(null);
+  const cropImgRef = useRef(null);
+  const dragStartRef = useRef({ x: 0, y: 0, offsetX: 0, offsetY: 0 });
+
+  useEffect(() => {
+    setCurrentUser(user);
+    setName(user?.name || '');
+  }, [user]);
+
+  useEffect(() => {
+    if (!avatarFile) {
+      setPreviewUrl('');
+      return undefined;
+    }
+
+    const objectUrl = URL.createObjectURL(avatarFile);
+    setPreviewUrl(objectUrl);
+
+    return () => {
+      URL.revokeObjectURL(objectUrl);
+    };
+  }, [avatarFile]);
+
+  useEffect(() => {
+    return () => {
+      if (cropImageSrc) {
+        URL.revokeObjectURL(cropImageSrc);
+      }
+    };
+  }, [cropImageSrc]);
+
+  const isAdmin = currentUser?.role === 'administrator';
   const rawName =
-    typeof user?.name === 'string' && user.name.trim()
-      ? user.name.trim()
+    typeof currentUser?.name === 'string' && currentUser.name.trim()
+      ? currentUser.name.trim()
       : 'U';
   const initials = rawName
     .split(/\s+/)
@@ -21,6 +122,283 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
     .map((n) => n[0])
     .join('')
     .toUpperCase();
+
+  const activeAvatar = previewUrl || currentUser?.avatar_url || '';
+
+  const closeCropModal = () => {
+    if (cropImageSrc) {
+      URL.revokeObjectURL(cropImageSrc);
+    }
+    setCropImageSrc('');
+    setCropNaturalSize({ width: 0, height: 0 });
+    setCropZoom(1);
+    setCropOffset({ x: 0, y: 0 });
+    setIsDragging(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      const msg = 'File harus berupa gambar (JPG, PNG, JFIF, atau WEBP).';
+      setError(msg);
+      showToast(msg, 'error');
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = 'Ukuran file asli maksimal 5 MB.';
+      setError(msg);
+      showToast(msg, 'error');
+      e.target.value = '';
+      return;
+    }
+
+    setError('');
+    if (cropImageSrc) {
+      URL.revokeObjectURL(cropImageSrc);
+    }
+    const rawUrl = URL.createObjectURL(file);
+    setCropZoom(1);
+    setCropOffset({ x: 0, y: 0 });
+    setCropNaturalSize({ width: 0, height: 0 });
+    setCropImageSrc(rawUrl);
+  };
+
+  const handleCropImageLoad = (e) => {
+    const { naturalWidth, naturalHeight } = e.currentTarget;
+    setCropNaturalSize({ width: naturalWidth, height: naturalHeight });
+    setCropZoom(1);
+    setCropOffset({ x: 0, y: 0 });
+  };
+
+  const handlePointerDown = (e) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    dragStartRef.current = {
+      x: e.clientX,
+      y: e.clientY,
+      offsetX: cropOffset.x,
+      offsetY: cropOffset.y,
+    };
+  };
+
+  const handlePointerMove = (e) => {
+    if (!isDragging) return;
+    const dx = e.clientX - dragStartRef.current.x;
+    const dy = e.clientY - dragStartRef.current.y;
+    const clamped = clampCropOffset(
+      dragStartRef.current.offsetX + dx,
+      dragStartRef.current.offsetY + dy,
+      cropZoom,
+      cropNaturalSize
+    );
+    setCropOffset(clamped);
+  };
+
+  const handlePointerUp = (e) => {
+    if (!isDragging) return;
+    setIsDragging(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // abaikan jika pointer sudah terlepas
+    }
+  };
+
+  const handleZoomChange = (nextZoomValue) => {
+    const nextZoom = Math.min(3, Math.max(1, Number(nextZoomValue)));
+    setCropZoom(nextZoom);
+    setCropOffset((prev) =>
+      clampCropOffset(prev.x, prev.y, nextZoom, cropNaturalSize)
+    );
+  };
+
+  const handleCropWheel = (e) => {
+    e.preventDefault();
+    const step = e.deltaY < 0 ? 0.1 : -0.1;
+    handleZoomChange((cropZoom + step).toFixed(2));
+  };
+
+  const handleApplyCrop = () => {
+    const img = cropImgRef.current;
+    if (!img || !cropNaturalSize.width || !cropNaturalSize.height) return;
+
+    const OUTPUT_SIZE = 400;
+    const canvas = document.createElement('canvas');
+    canvas.width = OUTPUT_SIZE;
+    canvas.height = OUTPUT_SIZE;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const baseScale = Math.max(
+      CROP_VIEWPORT_SIZE / cropNaturalSize.width,
+      CROP_VIEWPORT_SIZE / cropNaturalSize.height
+    );
+    const scale = baseScale * cropZoom;
+    const displayedW = cropNaturalSize.width * scale;
+    const displayedH = cropNaturalSize.height * scale;
+    const imgLeft = (CROP_VIEWPORT_SIZE - displayedW) / 2 + cropOffset.x;
+    const imgTop = (CROP_VIEWPORT_SIZE - displayedH) / 2 + cropOffset.y;
+
+    const ratio = OUTPUT_SIZE / CROP_VIEWPORT_SIZE;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+    ctx.drawImage(
+      img,
+      imgLeft * ratio,
+      imgTop * ratio,
+      displayedW * ratio,
+      displayedH * ratio
+    );
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          showToast('Gagal memproses ukuran foto.', 'error');
+          return;
+        }
+        const croppedFile = new File([blob], 'avatar.jpg', {
+          type: 'image/jpeg',
+        });
+        setAvatarFile(croppedFile);
+        setEditing(true);
+        closeCropModal();
+      },
+      'image/jpeg',
+      0.92
+    );
+  };
+
+  const handleCancelEdit = () => {
+    setEditing(false);
+    setError('');
+    setName(currentUser?.name || '');
+    setAvatarFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+
+    if (!trimmedName) {
+      const msg = 'Nama lengkap tidak boleh kosong.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setSaving(true);
+    setError('');
+
+    try {
+      let response;
+
+      if (avatarFile) {
+        const formData = new FormData();
+        formData.append('name', trimmedName);
+        formData.append('avatar', avatarFile);
+
+        response = await api.post('/profile', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+      } else {
+        response = await api.post('/profile', {
+          name: trimmedName,
+        });
+      }
+
+      const updatedUser =
+        response?.data?.user ||
+        response?.data?.data?.user || {
+          ...currentUser,
+          name: trimmedName,
+          avatar_url: previewUrl || currentUser?.avatar_url,
+        };
+
+      setCurrentUser(updatedUser);
+      if (onUserUpdate) {
+        onUserUpdate(updatedUser);
+      }
+
+      setAvatarFile(null);
+      setEditing(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+
+      showToast('Profil berhasil diperbarui!', 'success');
+    } catch (err) {
+      const msg = messageFromError(err);
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!currentUser?.avatar_url) return;
+    setRemovingAvatar(true);
+    setError('');
+
+    try {
+      const response = await api.delete('/profile/avatar');
+      const updatedUser =
+        response?.data?.user || {
+          ...currentUser,
+          avatar: null,
+          avatar_url: null,
+        };
+
+      setCurrentUser(updatedUser);
+      if (onUserUpdate) {
+        onUserUpdate(updatedUser);
+      }
+
+      setAvatarFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+
+      showToast('Foto profil berhasil dihapus.', 'success');
+    } catch (err) {
+      const msg = messageFromError(err);
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setRemovingAvatar(false);
+    }
+  };
+
+  // Hitung gaya transform gambar di dalam area crop
+  const cropBaseScale =
+    cropNaturalSize.width && cropNaturalSize.height
+      ? Math.max(
+          CROP_VIEWPORT_SIZE / cropNaturalSize.width,
+          CROP_VIEWPORT_SIZE / cropNaturalSize.height
+        )
+      : 1;
+  const cropScale = cropBaseScale * cropZoom;
+  const cropImgStyle =
+    cropNaturalSize.width && cropNaturalSize.height
+      ? {
+          width: `${cropNaturalSize.width * cropScale}px`,
+          height: `${cropNaturalSize.height * cropScale}px`,
+          transform: `translate(-50%, -50%) translate(${cropOffset.x}px, ${cropOffset.y}px)`,
+        }
+      : { opacity: 0 };
 
   const permissions = isAdmin
     ? [
@@ -81,7 +459,10 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
       <div className="page-title">
         <div>
           <h2>Pengaturan Akun & Profil</h2>
-          <p>Identitas pengguna terdaftar, status autentikasi, dan matriks hak akses peran.</p>
+          <p>
+            Identitas pengguna terdaftar, status autentikasi, dan matriks hak
+            akses peran.
+          </p>
         </div>
 
         <div className="actions">
@@ -102,22 +483,51 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
 
       <div className="profile-layout">
         <section className="card profile-hero">
-          <div className="profile-hero-avatar">
-            {initials}
+          <div
+            className="profile-hero-avatar profile-avatar-editable"
+            onClick={() => fileInputRef.current?.click()}
+            title="Klik untuk ganti & atur foto profil"
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+          >
+            {activeAvatar ? (
+              <img
+                src={activeAvatar}
+                alt={currentUser?.name || 'Foto Profil'}
+                className="profile-avatar-img"
+              />
+            ) : (
+              initials
+            )}
+            <span className="profile-avatar-overlay">Ubah Foto</span>
             <span className="profile-online-badge" title="Sesi Aktif" />
           </div>
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            hidden
+          />
+
           <div className="profile-hero-info">
             <div className="profile-hero-top">
-              <h3>{user?.name || 'Pengguna'}</h3>
+              <h3>{currentUser?.name || 'Pengguna'}</h3>
               <span className={`badge ${isAdmin ? 'completed' : 'in'}`}>
-                {isAdmin ? 'Administrator' : user?.role || 'Staff'}
+                {isAdmin ? 'Administrator' : currentUser?.role || 'Staff'}
               </span>
               <span className="badge in">Sesi Aktif</span>
             </div>
-            <p className="profile-hero-email">{user?.email || '-'}</p>
+            <p className="profile-hero-email">{currentUser?.email || '-'}</p>
             <p className="profile-hero-meta">
-              User ID: <strong>#{user?.id ?? '-'}</strong>
+              User ID: <strong>#{currentUser?.id ?? '-'}</strong>
               {user?.created_at && (
                 <>
                   {' '}
@@ -127,6 +537,20 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
               )}
             </p>
           </div>
+
+          <div className="profile-hero-actions">
+            {!editing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setEditing(true);
+                }}
+              >
+                Edit Profil
+              </button>
+            )}
+          </div>
         </section>
 
         <div className="profile-grid">
@@ -135,36 +559,114 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
               <div>
                 <h3 className="profile-section-title">Informasi Identitas</h3>
                 <p className="profile-section-sub">
-                  Detail kredensial yang terhubung dengan sesi saat ini.
+                  {editing
+                    ? 'Perbarui nama tampilan dan foto profil akun Anda.'
+                    : 'Detail kredensial yang terhubung dengan sesi saat ini.'}
                 </p>
               </div>
+              {!editing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError('');
+                    setEditing(true);
+                  }}
+                >
+                  Ubah
+                </button>
+              )}
             </div>
 
-            <div className="profile-info-list">
-              <div className="profile-info-row">
-                <span>Nama Lengkap</span>
-                <strong>{user?.name || '-'}</strong>
+            {error && (
+              <div className="alert error" style={{ marginTop: 12 }}>
+                {error}
               </div>
+            )}
 
-              <div className="profile-info-row">
-                <span>Email Korporat / Akun</span>
-                <strong>{user?.email || '-'}</strong>
-              </div>
+            {editing ? (
+              <form onSubmit={handleSaveProfile} className="profile-edit-form">
+                <label className="field">
+                  <span>Nama Lengkap *</span>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Masukkan nama lengkap"
+                    required
+                  />
+                </label>
 
-              <div className="profile-info-row">
-                <span>Peran (Role)</span>
-                <strong style={{ textTransform: 'capitalize' }}>
-                  {user?.role || '-'}
-                </strong>
-              </div>
+                <div className="field">
+                  <span>Foto Profil (Bulat, Geser & Atur Ukuran)</span>
+                  <div className="profile-photo-controls">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      {avatarFile || currentUser?.avatar_url
+                        ? 'Pilih & Atur Foto Baru'
+                        : 'Upload & Atur Foto'}
+                    </button>
 
-              <div className="profile-info-row">
-                <span>Metode Autentikasi</span>
-                <strong className="text-success">
-                  Bearer Token Terverifikasi
-                </strong>
+                    {avatarFile && (
+                      <span className="muted-text">
+                        Foto siap disimpan
+                      </span>
+                    )}
+
+                    {currentUser?.avatar_url && !avatarFile && (
+                      <button
+                        type="button"
+                        className="danger-text"
+                        onClick={handleRemoveAvatar}
+                        disabled={removingAvatar}
+                      >
+                        {removingAvatar ? 'Menghapus...' : 'Hapus Foto'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="form-actions">
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    disabled={saving}
+                  >
+                    Batal
+                  </button>
+                  <button type="submit" className="primary" disabled={saving}>
+                    {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="profile-info-list">
+                <div className="profile-info-row">
+                  <span>Nama Lengkap</span>
+                  <strong>{currentUser?.name || '-'}</strong>
+                </div>
+
+                <div className="profile-info-row">
+                  <span>Email Korporat / Akun</span>
+                  <strong>{currentUser?.email || '-'}</strong>
+                </div>
+
+                <div className="profile-info-row">
+                  <span>Peran (Role)</span>
+                  <strong style={{ textTransform: 'capitalize' }}>
+                    {currentUser?.role || '-'}
+                  </strong>
+                </div>
+
+                <div className="profile-info-row">
+                  <span>Metode Autentikasi</span>
+                  <strong className="text-success">
+                    Bearer Token Terverifikasi
+                  </strong>
+                </div>
               </div>
-            </div>
+            )}
 
             {onNavigate && (
               <div className="profile-quick-links">
@@ -187,7 +689,9 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
           <section className="card">
             <div className="card-header-line">
               <div>
-                <h3 className="profile-section-title">Matriks Hak Akses (RBAC)</h3>
+                <h3 className="profile-section-title">
+                  Matriks Hak Akses (RBAC)
+                </h3>
                 <p className="profile-section-sub">
                   Kebijakan akses modul untuk peran{' '}
                   <strong>{isAdmin ? 'Administrator' : 'Staff'}</strong>.
@@ -215,6 +719,96 @@ export default function ProfilePage({ user, onNavigate, onLogout }) {
           </section>
         </div>
       </div>
+
+      {/* Modal Atur Posisi & Ukuran Foto Profil (Bulat) */}
+      {cropImageSrc && (
+        <div className="modal-backdrop" onMouseDown={closeCropModal}>
+          <div
+            className="modal avatar-crop-modal"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <h3>Atur Posisi & Ukuran Foto</h3>
+              <button
+                type="button"
+                className="icon-button"
+                onClick={closeCropModal}
+                aria-label="Tutup"
+              >
+                <Icon name="close" size={16} />
+              </button>
+            </div>
+
+            <p className="crop-hint">
+              Geser foto untuk memposisikan wajah/objek di dalam lingkaran, lalu
+              atur ukuran zoom.
+            </p>
+
+            <div className="avatar-crop-stage-wrap">
+              <div
+                className={`avatar-crop-stage ${isDragging ? 'dragging' : ''}`}
+                style={{
+                  width: `${CROP_VIEWPORT_SIZE}px`,
+                  height: `${CROP_VIEWPORT_SIZE}px`,
+                }}
+                onPointerDown={handlePointerDown}
+                onPointerMove={handlePointerMove}
+                onPointerUp={handlePointerUp}
+                onPointerCancel={handlePointerUp}
+                onWheel={handleCropWheel}
+              >
+                <img
+                  ref={cropImgRef}
+                  src={cropImageSrc}
+                  alt="Preview Potong Foto"
+                  className="avatar-crop-source"
+                  style={cropImgStyle}
+                  onLoad={handleCropImageLoad}
+                  draggable={false}
+                />
+                <div className="avatar-crop-circle-mask" />
+              </div>
+            </div>
+
+            <div className="avatar-crop-controls">
+              <label className="avatar-zoom-label">
+                <span>Zoom ({Math.round(cropZoom * 100)}%)</span>
+                <input
+                  type="range"
+                  min="1"
+                  max="3"
+                  step="0.02"
+                  value={cropZoom}
+                  onChange={(e) => handleZoomChange(e.target.value)}
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCropZoom(1);
+                  setCropOffset({ x: 0, y: 0 });
+                }}
+              >
+                Reset Posisi
+              </button>
+            </div>
+
+            <div className="form-actions">
+              <button type="button" onClick={closeCropModal}>
+                Batal
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={handleApplyCrop}
+              >
+                Terapkan Foto
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

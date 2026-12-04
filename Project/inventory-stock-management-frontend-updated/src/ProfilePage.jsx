@@ -21,12 +21,12 @@ function showToast(message, type = 'success') {
   );
 }
 
-function messageFromError(error) {
+function messageFromError(error, fallback = 'Gagal memperbarui profil.') {
   const data = error?.response?.data;
   if (data?.errors) {
     return Object.values(data.errors).flat().join(' ');
   }
-  return data?.message || error?.message || 'Gagal memperbarui profil.';
+  return data?.message || error?.message || fallback;
 }
 
 function clampCropOffset(x, y, zoom, naturalSize) {
@@ -70,6 +70,17 @@ export default function ProfilePage({
   const [removingAvatar, setRemovingAvatar] = useState(false);
   const [error, setError] = useState('');
 
+  // State untuk form ubah password (sandi saat ini / sementara -> sandi baru)
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
+
   // State untuk modal crop (geser & zoom foto)
   const [cropImageSrc, setCropImageSrc] = useState('');
   const [cropNaturalSize, setCropNaturalSize] = useState({
@@ -82,12 +93,19 @@ export default function ProfilePage({
 
   const fileInputRef = useRef(null);
   const cropImgRef = useRef(null);
+  const currentPasswordInputRef = useRef(null);
   const dragStartRef = useRef({ x: 0, y: 0, offsetX: 0, offsetY: 0 });
 
   useEffect(() => {
     setCurrentUser(user);
     setName(user?.name || '');
   }, [user]);
+
+  useEffect(() => {
+    if (currentUser?.must_change_password && currentPasswordInputRef.current) {
+      currentPasswordInputRef.current.focus();
+    }
+  }, [currentUser?.must_change_password]);
 
   useEffect(() => {
     if (!avatarFile) {
@@ -382,6 +400,81 @@ export default function ProfilePage({
     }
   };
 
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPasswordError('');
+    setPasswordSuccess('');
+
+    if (!currentPassword) {
+      const msg = 'Password saat ini / sementara wajib diisi.';
+      setPasswordError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      const msg = 'Password baru minimal harus 8 karakter.';
+      setPasswordError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (newPassword === currentPassword) {
+      const msg =
+        'Password baru tidak boleh sama dengan password sementara atau password lama.';
+      setPasswordError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      const msg = 'Konfirmasi password baru tidak cocok.';
+      setPasswordError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setChangingPassword(true);
+
+    try {
+      const response = await api.post('/profile/password', {
+        current_password: currentPassword,
+        password: newPassword,
+        password_confirmation: confirmPassword,
+      });
+
+      const updatedUser = {
+        ...currentUser,
+        ...(response?.data?.user || {}),
+        must_change_password: false,
+      };
+
+      setCurrentUser(updatedUser);
+      if (onUserUpdate) {
+        onUserUpdate(updatedUser);
+      }
+
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowCurrentPassword(false);
+      setShowNewPassword(false);
+      setShowConfirmPassword(false);
+
+      const okMsg =
+        response?.data?.message ||
+        'Password berhasil diperbarui. Akun Anda sekarang menggunakan password baru.';
+      setPasswordSuccess(okMsg);
+      showToast('Password berhasil diperbarui!', 'success');
+    } catch (err) {
+      const msg = messageFromError(err, 'Gagal mengubah password.');
+      setPasswordError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setChangingPassword(false);
+    }
+  };
+
   // Hitung gaya transform gambar di dalam area crop
   const cropBaseScale =
     cropNaturalSize.width && cropNaturalSize.height
@@ -458,9 +551,9 @@ export default function ProfilePage({
     <>
       <div className="page-title">
         <div>
-          <h2>Pengaturan Akun & Profil</h2>
+          <h2>Pengaturan Akun &amp; Profil</h2>
           <p>
-            Identitas pengguna terdaftar, status autentikasi, dan matriks hak
+            Identitas pengguna terdaftar, keamanan password, dan matriks hak
             akses peran.
           </p>
         </div>
@@ -480,6 +573,17 @@ export default function ProfilePage({
           )}
         </div>
       </div>
+
+      {currentUser?.must_change_password && (
+        <div className="alert error" style={{ marginBottom: 16 }}>
+          <strong>Perhatian — Wajib Ganti Password:</strong> Akun Anda baru saja
+          di-reset dan saat ini memakai{' '}
+          <strong>password sementara dari Administrator</strong>. Masukkan
+          password sementara tersebut pada bagian{' '}
+          <strong>Keamanan &amp; Ubah Password</strong> di bawah untuk membuat
+          password pribadi yang baru.
+        </div>
+      )}
 
       <div className="profile-layout">
         <section className="card profile-hero">
@@ -597,7 +701,7 @@ export default function ProfilePage({
                 </label>
 
                 <div className="field">
-                  <span>Foto Profil (Bulat, Geser & Atur Ukuran)</span>
+                  <span>Foto Profil (Bulat, Geser &amp; Atur Ukuran)</span>
                   <div className="profile-photo-controls">
                     <button
                       type="button"
@@ -609,9 +713,7 @@ export default function ProfilePage({
                     </button>
 
                     {avatarFile && (
-                      <span className="muted-text">
-                        Foto siap disimpan
-                      </span>
+                      <span className="muted-text">Foto siap disimpan</span>
                     )}
 
                     {currentUser?.avatar_url && !avatarFile && (
@@ -718,6 +820,149 @@ export default function ProfilePage({
             </div>
           </section>
         </div>
+
+        {/* Kartu Keamanan & Ubah Password */}
+        <section className="card" id="change-password-section">
+          <div className="card-header-line">
+            <div>
+              <h3 className="profile-section-title">
+                Keamanan &amp; Ubah Password
+              </h3>
+              <p className="profile-section-sub">
+                Verifikasi password saat ini (atau password sementara dari
+                Administrator) untuk membuat password baru.
+              </p>
+            </div>
+            {currentUser?.must_change_password && (
+              <span className="badge cancelled">Wajib Diperbarui</span>
+            )}
+          </div>
+
+          {passwordError && (
+            <div className="alert error" style={{ marginTop: 12 }}>
+              {passwordError}
+            </div>
+          )}
+
+          {passwordSuccess && (
+            <div
+              className="alert success"
+              style={{
+                marginTop: 12,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>{passwordSuccess}</span>
+              {onNavigate && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => onNavigate('dashboard')}
+                >
+                  Lanjut ke Dashboard →
+                </button>
+              )}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleChangePassword}
+            className="profile-edit-form"
+            style={{ marginTop: 12, maxWidth: 540 }}
+          >
+            <label className="field">
+              <span>Password Saat Ini / Sementara *</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  ref={currentPasswordInputRef}
+                  type={showCurrentPassword ? 'text' : 'password'}
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Masukkan password sementara atau sandi lama"
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPassword((prev) => !prev)}
+                >
+                  {showCurrentPassword ? 'Sembunyikan' : 'Lihat'}
+                </button>
+              </div>
+            </label>
+
+            <label className="field">
+              <span>Password Baru (minimal 8 karakter) *</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Buat password baru yang kuat"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                >
+                  {showNewPassword ? 'Sembunyikan' : 'Lihat'}
+                </button>
+              </div>
+            </label>
+
+            <label className="field">
+              <span>Konfirmasi Password Baru *</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Ulangi password baru"
+                  autoComplete="new-password"
+                  minLength={8}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                >
+                  {showConfirmPassword ? 'Sembunyikan' : 'Lihat'}
+                </button>
+              </div>
+            </label>
+
+            <div className="form-actions">
+              {(currentPassword || newPassword || confirmPassword) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCurrentPassword('');
+                    setNewPassword('');
+                    setConfirmPassword('');
+                    setPasswordError('');
+                    setPasswordSuccess('');
+                  }}
+                  disabled={changingPassword}
+                >
+                  Reset Form
+                </button>
+              )}
+              <button
+                type="submit"
+                className="primary"
+                disabled={changingPassword}
+              >
+                {changingPassword ? 'Menyimpan...' : 'Simpan Password Baru'}
+              </button>
+            </div>
+          </form>
+        </section>
       </div>
 
       {/* Modal Atur Posisi & Ukuran Foto Profil (Bulat) */}
@@ -728,7 +973,7 @@ export default function ProfilePage({
             onMouseDown={(e) => e.stopPropagation()}
           >
             <div className="modal-header">
-              <h3>Atur Posisi & Ukuran Foto</h3>
+              <h3>Atur Posisi &amp; Ukuran Foto</h3>
               <button
                 type="button"
                 className="icon-button"

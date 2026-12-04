@@ -16,7 +16,6 @@ use App\Http\Controllers\Api\UserController;
 // AUTHENTICATION & PASSWORD RESET REQUEST
 // =====================================================
 
-Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
 Route::post('/password-reset-requests', [UserController::class, 'requestReset']);
 
@@ -27,10 +26,11 @@ Route::post('/password-reset-requests', [UserController::class, 'requestReset'])
 Route::middleware('auth:sanctum')->group(function () {
 
     // -------------------------------------------------
-    // PROFILE & LOGOUT
+    // PROFILE, PASSWORD & LOGOUT
     // -------------------------------------------------
     Route::get('/profile', [AuthController::class, 'profile']);
     Route::post('/profile', [AuthController::class, 'updateProfile']);
+    Route::post('/profile/password', [UserController::class, 'changePassword']);
     Route::delete('/profile/avatar', [AuthController::class, 'deleteAvatar']);
     Route::post('/logout', [AuthController::class, 'logout']);
 
@@ -90,9 +90,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/stock-out', [StockController::class, 'stockOut']);
         Route::post('/stock-adjustment', [StockController::class, 'stockAdjustment']);
 
-        // User Management & Password Reset Approval
+        // User Management, Password Reset Approval & Audit Log Foto
         Route::get('/users', [UserController::class, 'index']);
-        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword']);
+        Route::post('/users', [UserController::class, 'store']);
+        Route::get('/users/reset-logs', [UserController::class, 'resetLogs']);
+        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+            ->middleware('throttle:5,10');
         Route::post('/users/{user}/dismiss-reset', [UserController::class, 'dismissReset']);
     });
 });

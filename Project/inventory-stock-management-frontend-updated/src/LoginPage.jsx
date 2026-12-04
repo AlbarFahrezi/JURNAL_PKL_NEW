@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { login, register } from './services/auth';
+import { login } from './services/auth';
 import api from './services/api';
 import './LoginPage.css';
 
@@ -17,10 +17,6 @@ function translateErrorText(raw) {
     lower === 'unauthorized'
   ) {
     return 'Email atau password yang Anda masukkan salah.';
-  }
-
-  if (lower.includes('already been taken') || lower.includes('already exists')) {
-    return 'Email sudah terdaftar. Silakan gunakan email lain atau langsung masuk.';
   }
 
   if (lower.includes('at least') && lower.includes('password')) {
@@ -87,17 +83,6 @@ function writeSavedEmail(email) {
   }
 }
 
-function passwordStrength(pw) {
-  let score = 0;
-  if (pw.length >= 8) score += 1;
-  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score += 1;
-  if (/\d/.test(pw)) score += 1;
-  if (/[^A-Za-z0-9]/.test(pw)) score += 1;
-  return score;
-}
-
-const STRENGTH_LABELS = ['', 'Lemah', 'Cukup', 'Kuat', 'Sangat kuat'];
-
 function IsmLogo({ className = '' }) {
   return (
     <svg
@@ -150,7 +135,6 @@ export default function LoginPage({ onSuccess }) {
   const [email, setEmail] = useState(readSavedEmail);
   const [remember, setRemember] = useState(() => Boolean(readSavedEmail()));
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
   const [resetNote, setResetNote] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [capsOn, setCapsOn] = useState(false);
@@ -194,11 +178,6 @@ export default function LoginPage({ onSuccess }) {
         localStorage.setItem('token', token);
         writeSavedEmail(remember ? email : '');
         onSuccess(token);
-      } else if (mode === 'register') {
-        await register(name, email, password);
-        setSuccess('Akun berhasil dibuat. Silakan masuk.');
-        setMode('login');
-        setPassword('');
       } else if (mode === 'forgot') {
         const res = await api.post('/password-reset-requests', {
           email,
@@ -217,8 +196,6 @@ export default function LoginPage({ onSuccess }) {
     }
   };
 
-  const strengthScore = password ? Math.max(1, passwordStrength(password)) : 0;
-
   return (
     <main className="lg-page">
       <div className="lg-container">
@@ -228,18 +205,12 @@ export default function LoginPage({ onSuccess }) {
 
         <div className="lg-card">
           <h1 className="lg-title">
-            {mode === 'login'
-              ? 'Masuk'
-              : mode === 'register'
-                ? 'Buat akun'
-                : 'Lupa password'}
+            {mode === 'login' ? 'Masuk' : 'Lupa password'}
           </h1>
           <p className="lg-subtitle">
             {mode === 'login'
               ? 'Silakan masuk untuk melanjutkan.'
-              : mode === 'register'
-                ? 'Lengkapi data di bawah untuk mendaftar.'
-                : 'Masukkan email akun Anda untuk meminta reset password ke Administrator.'}
+              : 'Masukkan email akun Anda untuk meminta reset password ke Administrator.'}
           </p>
 
           {error && (
@@ -255,19 +226,6 @@ export default function LoginPage({ onSuccess }) {
           )}
 
           <form onSubmit={submit} className="lg-form">
-            {mode === 'register' && (
-              <label className="lg-field">
-                <span className="lg-label">Nama</span>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  autoComplete="name"
-                  required
-                />
-              </label>
-            )}
-
             <label className="lg-field">
               <span className="lg-label">Email</span>
               <input
@@ -279,7 +237,7 @@ export default function LoginPage({ onSuccess }) {
               />
             </label>
 
-            {mode !== 'forgot' && (
+            {mode === 'login' && (
               <label className="lg-field">
                 <span className="lg-label">Password</span>
                 <div className="lg-pass-wrap">
@@ -287,9 +245,7 @@ export default function LoginPage({ onSuccess }) {
                     type={showPass ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    autoComplete={
-                      mode === 'login' ? 'current-password' : 'new-password'
-                    }
+                    autoComplete="current-password"
                     onKeyDown={trackCaps}
                     onKeyUp={trackCaps}
                     onBlur={() => setCapsOn(false)}
@@ -321,24 +277,10 @@ export default function LoginPage({ onSuccess }) {
               </label>
             )}
 
-            {mode !== 'forgot' && capsOn && (
+            {mode === 'login' && capsOn && (
               <p className="lg-caps" role="status">
                 Caps Lock aktif
               </p>
-            )}
-
-            {mode === 'register' && password && (
-              <div className="lg-meter" data-score={strengthScore}>
-                <div className="lg-meter-track">
-                  <span />
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <span className="lg-meter-text">
-                  Password: {STRENGTH_LABELS[strengthScore]}
-                </span>
-              </div>
             )}
 
             {mode === 'login' && (
@@ -384,9 +326,7 @@ export default function LoginPage({ onSuccess }) {
                 ? 'Memproses...'
                 : mode === 'login'
                   ? 'Masuk'
-                  : mode === 'register'
-                    ? 'Daftar'
-                    : 'Kirim Permintaan Reset'}
+                  : 'Kirim Permintaan Reset'}
             </button>
           </form>
 

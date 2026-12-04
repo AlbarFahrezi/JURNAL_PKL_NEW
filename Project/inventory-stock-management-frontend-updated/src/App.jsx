@@ -4399,30 +4399,844 @@ function ReportPage() {
 
 /*
 |--------------------------------------------------------------------------
-| USERS & RESET PASSWORD PAGE (ADMINISTRATOR ONLY)
+| USERS & RESET PASSWORD PAGE (ADMINISTRATOR ONLY + FACE DETECTION CAMERA)
 |--------------------------------------------------------------------------
 */
+
+function CreateUserModal({ onClose, onCreated }) {
+  const generateInitialPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let randomPart = '';
+    for (let i = 0; i < 4; i += 1) {
+      randomPart += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    const numPart = Math.floor(10 + Math.random() * 90);
+    return `ISM-${randomPart}${numPart}`;
+  };
+
+  const [form, setForm] = useState({
+    name: '',
+    email: '',
+    role: 'operator',
+    password: generateInitialPassword(),
+    must_change_password: true,
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+
+    try {
+      const r = await api.post('/users', {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        role: form.role,
+        password: form.password,
+        must_change_password: form.must_change_password,
+      });
+
+      onCreated({
+        user: r.data?.user,
+        plainPassword: form.password,
+        mustChangePassword: form.must_change_password,
+      });
+    } catch (err) {
+      setError(messageFromError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal title="Tambah Akun Pengguna Baru" onClose={onClose}>
+      <p style={{ fontSize: 13, marginBottom: 12, opacity: 0.85 }}>
+        Pendaftaran akun baru hanya dapat dilakukan oleh Administrator.
+      </p>
+
+      {error && <Alert>{error}</Alert>}
+
+      <form onSubmit={handleSubmit}>
+        <Field
+          label="Nama Lengkap"
+          value={form.name}
+          onChange={(v) => setForm({ ...form, name: v })}
+          required
+        />
+
+        <Field
+          label="Email Login"
+          type="email"
+          value={form.email}
+          onChange={(v) => setForm({ ...form, email: v })}
+          required
+        />
+
+        <SelectSimple
+          label="Role Akses *"
+          value={form.role}
+          onChange={(v) => setForm({ ...form, role: v })}
+          options={[
+            { id: 'operator', name: 'Operator (Staf Operasional Gudang)' },
+            { id: 'administrator', name: 'Administrator (Akses Penuh Sistem)' },
+          ]}
+        />
+
+        <div style={{ marginBottom: 12 }}>
+          <label className="field" style={{ marginBottom: 6 }}>
+            <span>Password Awal *</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={form.password}
+                onChange={(e) =>
+                  setForm({ ...form, password: e.target.value })
+                }
+                minLength={8}
+                required
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({ ...form, password: generateInitialPassword() })
+                }
+                title="Buat password acak baru"
+              >
+                Acak
+              </button>
+            </div>
+          </label>
+          <p className="hint" style={{ marginTop: 2 }}>
+            Minimal 8 karakter. Catat atau salin password ini untuk diberikan ke
+            pengguna.
+          </p>
+        </div>
+
+        <label
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 13,
+            cursor: 'pointer',
+            marginBottom: 14,
+            userSelect: 'none',
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={form.must_change_password}
+            onChange={(e) =>
+              setForm({ ...form, must_change_password: e.target.checked })
+            }
+          />
+          <span>
+            Wajibkan user membuat password pribadi saat login pertama kali
+          </span>
+        </label>
+
+        <div className="form-actions">
+          <button type="button" onClick={onClose} disabled={submitting}>
+            Batal
+          </button>
+          <button type="submit" className="primary" disabled={submitting}>
+            {submitting ? 'Membuat Akun...' : 'Buat Akun'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ForceResetCameraModal({ target, onClose, onSuccess }) {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const faceDetectorRef = useRef(null);
+  const analyzeCanvasRef = useRef(null);
+
+  const [cameraError, setCameraError] = useState('');
+  const [cameraReady, setCameraReady] = useState(false);
+  const [faceStatus, setFaceStatus] = useState({
+    detected: false,
+    message: 'Memindai wajah di kamera...',
+  });
+  const [photoBlob, setPhotoBlob] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [reason, setReason] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  // Deteksi wajah hybrid: Browser Native FaceDetector + Validasi Biometrik Oval & Kontur Canvas
+  const evaluateFaceInFrame = useCallback(async (video) => {
+    if (
+      !video ||
+      video.readyState < 2 ||
+      !video.videoWidth ||
+      !video.videoHeight
+    ) {
+      return {
+        detected: false,
+        message: 'Menunggu stream video kamera...',
+      };
+    }
+
+    // 1. Gunakan FaceDetector bawaan browser (Chromium/Edge) jika tersedia
+    if ('FaceDetector' in window) {
+      try {
+        if (!faceDetectorRef.current) {
+          faceDetectorRef.current = new window.FaceDetector({
+            fastMode: true,
+            maxDetectedFaces: 2,
+          });
+        }
+        const faces = await faceDetectorRef.current.detect(video);
+        const minFaceWidth = video.videoWidth * 0.16;
+        const minFaceHeight = video.videoHeight * 0.16;
+
+        const validFaces = (faces || []).filter(
+          (f) =>
+            f?.boundingBox &&
+            f.boundingBox.width >= minFaceWidth &&
+            f.boundingBox.height >= minFaceHeight
+        );
+
+        if (validFaces.length > 0) {
+          return {
+            detected: true,
+            message: 'Wajah terdeteksi • Siap ambil foto',
+          };
+        }
+
+        return {
+          detected: false,
+          message:
+            'Wajah tidak terdeteksi! Arahkan wajah Anda ke kamera (bukan tembok/objek kosong).',
+        };
+      } catch {
+        // Jika FaceDetector gagal di platform tertentu, lanjut ke analisis canvas di bawah
+        faceDetectorRef.current = null;
+      }
+    }
+
+    // 2. Fallback universal untuk semua browser: Analisis zona oval wajah (YCbCr skin-tone + kontras fitur wajah)
+    if (!analyzeCanvasRef.current) {
+      analyzeCanvasRef.current = document.createElement('canvas');
+      analyzeCanvasRef.current.width = 160;
+      analyzeCanvasRef.current.height = 120;
+    }
+
+    const canvas = analyzeCanvasRef.current;
+    const width = canvas.width;
+    const height = canvas.height;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      return { detected: false, message: 'Gagal memproses frame kamera.' };
+    }
+
+    ctx.drawImage(video, 0, 0, width, height);
+    const { data } = ctx.getImageData(0, 0, width, height);
+
+    const cx = width * 0.5;
+    const cy = height * 0.48;
+    const rx = width * 0.22;
+    const ry = height * 0.36;
+
+    let centerPixels = 0;
+    let centerSkinPixels = 0;
+    let centerLumaSum = 0;
+    let centerLumaSqSum = 0;
+    let centerEdgeSum = 0;
+
+    let outerPixels = 0;
+    let outerSkinPixels = 0;
+
+    for (let y = 1; y < height - 1; y += 1) {
+      for (let x = 1; x < width - 1; x += 1) {
+        const idx = (y * width + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+
+        const isSkin =
+          r > 55 &&
+          g > 35 &&
+          b > 18 &&
+          r > g &&
+          r > b &&
+          r - Math.min(g, b) > 12 &&
+          cb >= 74 &&
+          cb <= 132 &&
+          cr >= 130 &&
+          cr <= 178;
+
+        const normDist =
+          ((x - cx) * (x - cx)) / (rx * rx) +
+          ((y - cy) * (y - cy)) / (ry * ry);
+
+        if (normDist <= 1) {
+          centerPixels += 1;
+          if (isSkin) centerSkinPixels += 1;
+          centerLumaSum += luma;
+          centerLumaSqSum += luma * luma;
+
+          // Gradien kontras fitur wajah (mata, alis, hidung, mulut)
+          const rightIdx = idx + 4;
+          const downIdx = idx + width * 4;
+          const rightLuma =
+            0.299 * data[rightIdx] +
+            0.587 * data[rightIdx + 1] +
+            0.114 * data[rightIdx + 2];
+          const downLuma =
+            0.299 * data[downIdx] +
+            0.587 * data[downIdx + 1] +
+            0.114 * data[downIdx + 2];
+
+          centerEdgeSum +=
+            Math.abs(luma - rightLuma) + Math.abs(luma - downLuma);
+        } else {
+          outerPixels += 1;
+          if (isSkin) outerSkinPixels += 1;
+        }
+      }
+    }
+
+    if (centerPixels === 0) {
+      return { detected: false, message: 'Memindai area wajah...' };
+    }
+
+    const meanLuma = centerLumaSum / centerPixels;
+    if (meanLuma < 36) {
+      return {
+        detected: false,
+        message: 'Kamera terlalu gelap. Pastikan wajah mendapat cahaya cukup.',
+      };
+    }
+
+    if (meanLuma > 242) {
+      return {
+        detected: false,
+        message: 'Terlalu silau / bidang putih polos terdeteksi.',
+      };
+    }
+
+    const skinRatio = centerSkinPixels / centerPixels;
+    const outerSkinRatio = outerPixels > 0 ? outerSkinPixels / outerPixels : 0;
+    const variance = Math.max(
+      0,
+      centerLumaSqSum / centerPixels - meanLuma * meanLuma
+    );
+    const stdDev = Math.sqrt(variance);
+    const avgEdge = centerEdgeSum / centerPixels;
+
+    if (skinRatio < 0.15) {
+      return {
+        detected: false,
+        message:
+          'Wajah tidak terdeteksi! Posisikan wajah Anda di dalam bingkai oval.',
+      };
+    }
+
+    if (stdDev < 13.5 || avgEdge < 4.2) {
+      return {
+        detected: false,
+        message:
+          'Bidang terlalu datar (terdeteksi seperti tembok/permukaan polos).',
+      };
+    }
+
+    if (skinRatio > 0.78 && outerSkinRatio > 0.74 && stdDev < 24) {
+      return {
+        detected: false,
+        message:
+          'Latar belakang terlalu seragam. Arahkan kamera langsung ke wajah Anda.',
+      };
+    }
+
+    return {
+      detected: true,
+      message: 'Wajah terdeteksi • Siap ambil foto',
+    };
+  }, []);
+
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    setCameraReady(false);
+    setFaceStatus({
+      detected: false,
+      message: 'Memindai wajah di kamera...',
+    });
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    stopCamera();
+    setCameraError('');
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError(
+        'Browser atau koneksi saat ini tidak mendukung akses kamera. Pastikan membuka aplikasi lewat localhost atau HTTPS.'
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'user',
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+      }
+      setCameraReady(true);
+    } catch (err) {
+      if (err?.name === 'NotAllowedError') {
+        setCameraError(
+          'Izin kamera ditolak browser. Izinkan akses kamera di bilah alamat browser agar reset password dapat diverifikasi.'
+        );
+      } else if (err?.name === 'NotFoundError') {
+        setCameraError(
+          'Perangkat kamera/webcam tidak ditemukan. Sambungkan kamera terlebih dahulu.'
+        );
+      } else {
+        setCameraError(
+          'Gagal membuka kamera: ' + (err?.message || 'Perangkat sibuk.')
+        );
+      }
+    }
+  }, [stopCamera]);
+
+  useEffect(() => {
+    startCamera();
+    return () => stopCamera();
+  }, [startCamera, stopCamera]);
+
+  // Loop deteksi wajah otomatis selama preview kamera aktif
+  useEffect(() => {
+    if (!cameraReady || photoPreview) return undefined;
+
+    let cancelled = false;
+
+    const runDetection = async () => {
+      if (cancelled || !videoRef.current) return;
+      const result = await evaluateFaceInFrame(videoRef.current);
+      if (!cancelled) {
+        setFaceStatus(result);
+      }
+    };
+
+    runDetection();
+    const intervalId = window.setInterval(runDetection, 450);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [cameraReady, photoPreview, evaluateFaceInFrame]);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreview) {
+        URL.revokeObjectURL(photoPreview);
+      }
+    };
+  }, [photoPreview]);
+
+  const handleCapture = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+
+    // Verifikasi ulang tepat pada saat tombol ditekan agar tidak bisa diakali
+    const finalCheck = await evaluateFaceInFrame(video);
+    setFaceStatus(finalCheck);
+
+    if (!finalCheck.detected) {
+      setSubmitError(
+        finalCheck.message ||
+          'Wajah tidak terdeteksi! Arahkan wajah ke dalam bingkai kamera sebelum mengambil foto.'
+      );
+      return;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Mirror horizontal agar tampilan natural seperti cermin selfie
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        if (photoPreview) {
+          URL.revokeObjectURL(photoPreview);
+        }
+        setPhotoBlob(blob);
+        setPhotoPreview(URL.createObjectURL(blob));
+        setSubmitError('');
+        stopCamera();
+      },
+      'image/jpeg',
+      0.85
+    );
+  };
+
+  const handleRetake = () => {
+    if (photoPreview) {
+      URL.revokeObjectURL(photoPreview);
+    }
+    setPhotoBlob(null);
+    setPhotoPreview('');
+    setSubmitError('');
+    startCamera();
+  };
+
+  const trimmedReason = reason.trim();
+  const isReasonValid = trimmedReason.length >= 5;
+  const canSubmit = Boolean(photoBlob) && isReasonValid && !submitting;
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+
+    if (!photoBlob) {
+      setSubmitError('Ambil foto verifikasi wajah terlebih dahulu.');
+      return;
+    }
+
+    if (!isReasonValid) {
+      setSubmitError('Alasan reset wajib diisi minimal 5 karakter.');
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmitError('');
+
+    try {
+      const formData = new FormData();
+      formData.append(
+        'verification_photo',
+        new File([photoBlob], `verify-reset-${Date.now()}.jpg`, {
+          type: 'image/jpeg',
+        })
+      );
+      formData.append('reason', trimmedReason);
+
+      const r = await api.post(
+        `/users/${target.id}/reset-password`,
+        formData,
+        {
+          headers: { 'Content-Type': undefined },
+        }
+      );
+
+      stopCamera();
+      onSuccess(r.data);
+    } catch (err) {
+      setSubmitError(messageFromError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const hasRequest = Boolean(target.reset_requested_at);
+
+  return (
+    <Modal
+      title={
+        hasRequest
+          ? `Verifikasi Kamera — Setujui Reset (${target.name})`
+          : `Verifikasi Kamera — Force Reset (${target.name})`
+      }
+      onClose={() => {
+        stopCamera();
+        onClose();
+      }}
+    >
+      <p style={{ fontSize: 13, marginBottom: 10, opacity: 0.85 }}>
+        Posisikan wajah Anda di dalam bingkai kamera hingga terdeteksi{' '}
+        <strong>dan</strong> isi alasan reset untuk akun{' '}
+        <strong>{target.name}</strong> ({target.email}).
+      </p>
+
+      {cameraError && <Alert>{cameraError}</Alert>}
+
+      <div
+        style={{
+          position: 'relative',
+          width: '100%',
+          maxHeight: 240,
+          aspectRatio: '16 / 10',
+          borderRadius: 10,
+          overflow: 'hidden',
+          background: '#0f172a',
+          border: photoPreview
+            ? '2px solid #16a34a'
+            : faceStatus.detected
+              ? '2px solid #16a34a'
+              : '2px solid #dc2626',
+          marginBottom: 8,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {photoPreview ? (
+          <img
+            src={photoPreview}
+            alt="Hasil Verifikasi Kamera"
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <>
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: 'cover',
+                transform: 'scaleX(-1)',
+              }}
+            />
+
+            {/* Bingkai Panduan Oval Wajah */}
+            {cameraReady && (
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  width: '42%',
+                  height: '76%',
+                  borderRadius: '50%',
+                  border: `2.5px dashed ${
+                    faceStatus.detected
+                      ? 'rgba(34, 197, 94, 0.95)'
+                      : 'rgba(248, 113, 113, 0.9)'
+                  }`,
+                  boxShadow: '0 0 0 9999px rgba(2, 6, 23, 0.35)',
+                  pointerEvents: 'none',
+                  transition: 'border-color 0.2s ease',
+                }}
+              />
+            )}
+          </>
+        )}
+
+        <span
+          style={{
+            position: 'absolute',
+            top: 10,
+            left: 10,
+            background:
+              photoPreview || faceStatus.detected
+                ? 'rgba(22, 163, 74, 0.92)'
+                : 'rgba(220, 38, 38, 0.92)',
+            color: '#fff',
+            fontSize: 11,
+            fontWeight: 700,
+            padding: '3px 9px',
+            borderRadius: 999,
+          }}
+        >
+          {photoPreview
+            ? '1. Foto Wajah Terkunci'
+            : faceStatus.detected
+              ? '1. Wajah Terdeteksi'
+              : '1. Wajah Belum Terdeteksi'}
+        </span>
+      </div>
+
+      {!photoPreview && cameraReady && (
+        <p
+          style={{
+            fontSize: 12,
+            textAlign: 'center',
+            marginBottom: 10,
+            fontWeight: 600,
+            color: faceStatus.detected ? '#16a34a' : '#ef4444',
+          }}
+        >
+          {faceStatus.message}
+        </p>
+      )}
+
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          justifyContent: 'center',
+          marginBottom: 12,
+        }}
+      >
+        {!photoPreview ? (
+          <button
+            type="button"
+            className="primary"
+            disabled={!cameraReady || !faceStatus.detected}
+            onClick={handleCapture}
+            style={{
+              opacity: cameraReady && faceStatus.detected ? 1 : 0.45,
+              cursor:
+                cameraReady && faceStatus.detected ? 'pointer' : 'not-allowed',
+            }}
+            title={
+              faceStatus.detected
+                ? 'Ambil foto verifikasi wajah'
+                : 'Arahkan wajah ke kamera terlebih dahulu'
+            }
+          >
+            Ambil Foto Verifikasi
+          </button>
+        ) : (
+          <button type="button" onClick={handleRetake} disabled={submitting}>
+            Ambil Ulang Foto
+          </button>
+        )}
+
+        {cameraError && (
+          <button type="button" onClick={startCamera}>
+            Coba Nyalakan Kamera Lagi
+          </button>
+        )}
+      </div>
+
+      <form onSubmit={handleSubmit}>
+        <Field
+          label="2. Alasan / Keterangan Reset"
+          value={reason}
+          onChange={setReason}
+          required
+        />
+
+        <p
+          className="hint"
+          style={{
+            marginTop: -6,
+            marginBottom: 10,
+            color: isReasonValid && photoBlob ? '#16a34a' : undefined,
+          }}
+        >
+          {!photoBlob
+            ? 'Ambil foto wajah terlebih dahulu, lalu isi alasan minimal 5 karakter.'
+            : !isReasonValid
+              ? `Wajib diisi minimal 5 karakter (${trimmedReason.length}/5) sebelum tombol aktif.`
+              : 'Foto wajah dan alasan lengkap. Siap diproses.'}
+        </p>
+
+        {submitError && <Alert>{submitError}</Alert>}
+
+        <div className="form-actions">
+          <button
+            type="button"
+            onClick={() => {
+              stopCamera();
+              onClose();
+            }}
+            disabled={submitting}
+          >
+            Batal
+          </button>
+
+          <button
+            type="submit"
+            className="danger-btn"
+            disabled={!canSubmit}
+            style={{
+              opacity: canSubmit ? 1 : 0.45,
+              cursor: canSubmit ? 'pointer' : 'not-allowed',
+            }}
+          >
+            {submitting
+              ? 'Memproses Reset...'
+              : 'Konfirmasi & Reset Password'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
 
 function UsersPage({ currentUser, onRefreshNotifications }) {
   const [users, setUsers] = useState([]);
   const [search, setSearch] = useState('');
-  const [onlyRequests, setOnlyRequests] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
   const [error, setError] = useState('');
+
+  // Modal tambah akun baru & info kredensial akun baru
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [createdResult, setCreatedResult] = useState(null);
+
+  // Modal kamera verifikasi & hasil password sementara
+  const [verifyTarget, setVerifyTarget] = useState(null);
   const [resetResult, setResetResult] = useState(null);
 
-  const load = useCallback(async (signal) => {
-    setLoading(true);
+  // Modal riwayat bukti foto reset
+  const [logsModalOpen, setLogsModalOpen] = useState(false);
+  const [resetLogs, setResetLogs] = useState([]);
+  const [loadingLogs, setLoadingLogs] = useState(false);
+
+  const prevTempUserIdsRef = useRef(null);
+
+  const load = useCallback(async (signal, silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
+
     try {
       const r = await api.get('/users', { signal });
-      setUsers(unwrap(r) || []);
+      const list = unwrap(r) || [];
+      setUsers(list);
+
+      // Deteksi otomatis saat user selesai mengganti password sementara -> Normal
+      const currentTempIds = list
+        .filter((u) => Boolean(u.must_change_password))
+        .map((u) => String(u.id));
+
+      if (prevTempUserIdsRef.current !== null) {
+        const completedUsers = list.filter(
+          (u) =>
+            prevTempUserIdsRef.current.includes(String(u.id)) &&
+            !u.must_change_password &&
+            !u.reset_requested_at
+        );
+
+        if (completedUsers.length > 0) {
+          const names = completedUsers.map((u) => u.name).join(', ');
+          showToast(
+            `${names} telah memperbarui password pribadinya. Status kembali Normal.`,
+            'success'
+          );
+        }
+      }
+
+      prevTempUserIdsRef.current = currentTempIds;
     } catch (e) {
       if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
-      setError(messageFromError(e));
+      if (!silent) setError(messageFromError(e));
     } finally {
-      if (!signal?.aborted) {
+      if (!signal?.aborted && !silent) {
         setLoading(false);
       }
     }
@@ -4430,43 +5244,67 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    load(controller.signal);
-    return () => controller.abort();
+    load(controller.signal, false);
+
+    // Auto-sync saat tab Admin aktif kembali atau setiap 15 detik
+    const handleFocusSync = () => {
+      if (document.visibilityState === 'visible') {
+        load(undefined, true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleFocusSync);
+    window.addEventListener('focus', handleFocusSync);
+    const interval = setInterval(handleFocusSync, 15000);
+
+    return () => {
+      controller.abort();
+      document.removeEventListener('visibilitychange', handleFocusSync);
+      window.removeEventListener('focus', handleFocusSync);
+      clearInterval(interval);
+    };
   }, [load]);
 
-  const handleResetPassword = async (target) => {
-    const confirmed = await confirmDialog({
-      title: 'Reset Password Akun',
-      message: `Buat password sementara baru untuk "${target.name}" (${target.email})? Sesi login lama akun ini akan otomatis diputus.`,
-      confirmText: 'Ya, Reset Password',
-      variant: 'danger',
+  const openLogsModal = async () => {
+    setLogsModalOpen(true);
+    setLoadingLogs(true);
+    try {
+      const r = await api.get('/users/reset-logs');
+      setResetLogs(unwrap(r) || []);
+    } catch (e) {
+      showToast(messageFromError(e), 'error');
+    } finally {
+      setLoadingLogs(false);
+    }
+  };
+
+  const handleUserCreated = async ({ user, plainPassword, mustChangePassword }) => {
+    setCreateModalOpen(false);
+    setCreatedResult({
+      name: user?.name,
+      email: user?.email,
+      role: user?.role,
+      password: plainPassword,
+      mustChangePassword,
+    });
+    showToast(`Akun ${user?.name} berhasil dibuat!`, 'success');
+    await load(undefined, false);
+  };
+
+  const handleCameraResetSuccess = async (responseData) => {
+    const target = verifyTarget;
+    setVerifyTarget(null);
+
+    setResetResult({
+      name: target?.name,
+      email: target?.email,
+      temporaryPassword: responseData?.temporary_password,
+      photoUrl: responseData?.log?.photo_url,
     });
 
-    if (!confirmed) return;
-
-    setProcessingId(target.id);
-    setError('');
-
-    try {
-      const r = await api.post(`/users/${target.id}/reset-password`);
-      const tempPass = r.data?.temporary_password;
-
-      setResetResult({
-        name: target.name,
-        email: target.email,
-        temporaryPassword: tempPass,
-      });
-
-      showToast(`Password ${target.name} berhasil di-reset.`, 'success');
-      await load();
-      onRefreshNotifications?.();
-    } catch (e) {
-      const msg = messageFromError(e);
-      setError(msg);
-      showToast(msg, 'error');
-    } finally {
-      setProcessingId(null);
-    }
+    showToast(`Password sementara untuk ${target?.name} dibuat.`, 'success');
+    await load(undefined, false);
+    onRefreshNotifications?.();
   };
 
   const handleDismiss = async (target) => {
@@ -4475,8 +5313,8 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
 
     try {
       await api.post(`/users/${target.id}/dismiss-reset`);
-      showToast('Permintaan reset dihapus.', 'success');
-      await load();
+      showToast('Permintaan reset diabaikan.', 'success');
+      await load(undefined, false);
       onRefreshNotifications?.();
     } catch (e) {
       const msg = messageFromError(e);
@@ -4487,10 +5325,10 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
     }
   };
 
-  const copyTempPassword = async (text) => {
+  const copyText = async (text, label = 'Teks') => {
     try {
       await navigator.clipboard.writeText(text);
-      showToast('Password sementara disalin ke clipboard!', 'success');
+      showToast(`${label} disalin ke clipboard!`, 'success');
     } catch {
       showToast('Gagal menyalin otomatis. Silakan salin manual.', 'error');
     }
@@ -4501,10 +5339,29 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
     [users]
   );
 
+  const tempCount = useMemo(
+    () =>
+      users.filter((u) => !u.reset_requested_at && Boolean(u.must_change_password))
+        .length,
+    [users]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users.filter((u) => {
-      if (onlyRequests && !u.reset_requested_at) return false;
+      if (statusFilter === 'pending' && !u.reset_requested_at) return false;
+      if (
+        statusFilter === 'temp' &&
+        (u.reset_requested_at || !u.must_change_password)
+      ) {
+        return false;
+      }
+      if (
+        statusFilter === 'normal' &&
+        (u.reset_requested_at || u.must_change_password)
+      ) {
+        return false;
+      }
       if (!q) return true;
       return (
         u.name?.toLowerCase().includes(q) ||
@@ -4512,18 +5369,31 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
         u.role?.toLowerCase().includes(q)
       );
     });
-  }, [users, search, onlyRequests]);
+  }, [users, search, statusFilter]);
 
   return (
     <>
       <PageTitle
         title="Users & Reset Password"
-        subtitle="Kelola akun pengguna dan setujui permintaan reset password dari Operator."
+        subtitle="Kelola pendaftaran akun baru serta reset password dengan verifikasi foto kamera."
         action={
-          <button onClick={() => load()} disabled={loading}>
-            <Icon name="refresh" size={14} />
-            <span>{loading ? 'Memuat...' : 'Refresh'}</span>
-          </button>
+          <div className="actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setCreateModalOpen(true)}
+            >
+              <Icon name="plus" size={15} />
+              <span>Tambah User</span>
+            </button>
+            <button type="button" onClick={openLogsModal}>
+              <span>Log Bukti Foto</span>
+            </button>
+            <button onClick={() => load(undefined, false)} disabled={loading}>
+              <Icon name="refresh" size={14} />
+              <span>{loading ? 'Memuat...' : 'Refresh'}</span>
+            </button>
+          </div>
         }
       />
 
@@ -4532,7 +5402,7 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
       {pendingCount > 0 && (
         <Alert>
           Terdapat <strong>{pendingCount} permintaan reset password</strong>{' '}
-          yang menunggu tindakan Administrator.
+          yang menunggu persetujuan Administrator.
         </Alert>
       )}
 
@@ -4546,13 +5416,13 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
           />
 
           <select
-            value={onlyRequests ? 'pending' : 'all'}
-            onChange={(e) => setOnlyRequests(e.target.value === 'pending')}
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
           >
             <option value="all">Semua Akun ({users.length})</option>
-            <option value="pending">
-              Permintaan Reset ({pendingCount})
-            </option>
+            <option value="pending">Minta Reset ({pendingCount})</option>
+            <option value="temp">Menunggu Ganti Sandi ({tempCount})</option>
+            <option value="normal">Normal</option>
           </select>
         </div>
 
@@ -4564,7 +5434,7 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
                 <th>Nama</th>
                 <th>Email</th>
                 <th>Role</th>
-                <th>Status Reset</th>
+                <th>Status Keamanan</th>
                 <th>Catatan</th>
                 <th>Aksi</th>
               </tr>
@@ -4581,7 +5451,9 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
               ) : (
                 filteredUsers.map((u, idx) => {
                   const isSelf = Number(u.id) === Number(currentUser?.id);
+                  const isTargetAdmin = u.role === 'administrator';
                   const hasRequest = Boolean(u.reset_requested_at);
+                  const isTempPassword = Boolean(u.must_change_password);
 
                   return (
                     <tr key={u.id}>
@@ -4593,53 +5465,65 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
                       <td data-label="Role">
                         <span
                           className={`badge ${
-                            u.role === 'administrator' ? 'in' : 'draft'
+                            isTargetAdmin ? 'in' : 'draft'
                           }`}
                         >
                           {u.role}
                         </span>
                       </td>
-                      <td data-label="Status Reset">
+                      <td data-label="Status Keamanan">
                         {hasRequest ? (
-                          <span className="stock-low">
-                            Minta Reset ({formatDate(u.reset_requested_at)})
+                          <span className="badge cancelled">
+                            Minta Reset • {formatDate(u.reset_requested_at)}
                           </span>
-                        ) : u.must_change_password ? (
-                          <span className="muted-text">
-                            Pakai Password Sementara
+                        ) : isTempPassword ? (
+                          <span className="badge draft">
+                            Menunggu Ganti Sandi
                           </span>
                         ) : (
-                          <span className="muted-text">Normal</span>
+                          <span className="badge completed">Normal</span>
                         )}
                       </td>
                       <td data-label="Catatan">
                         {u.reset_request_note || '-'}
                       </td>
                       <td className="actions">
-                        {!isSelf ? (
+                        {isSelf ? (
+                          <span className="muted-text">-</span>
+                        ) : isTargetAdmin ? (
+                          <span className="muted-text">Dilindungi</span>
+                        ) : hasRequest ? (
                           <>
                             <button
-                              className={hasRequest ? 'primary' : ''}
+                              className="primary"
                               disabled={processingId === u.id}
-                              onClick={() => handleResetPassword(u)}
+                              onClick={() => setVerifyTarget(u)}
                             >
-                              {processingId === u.id
-                                ? 'Memproses...'
-                                : 'Reset Password'}
+                              Setujui Reset
                             </button>
 
-                            {hasRequest && (
-                              <button
-                                className="danger-text"
-                                disabled={processingId === u.id}
-                                onClick={() => handleDismiss(u)}
-                              >
-                                Abaikan
-                              </button>
-                            )}
+                            <button
+                              className="danger-text"
+                              disabled={processingId === u.id}
+                              onClick={() => handleDismiss(u)}
+                            >
+                              Abaikan
+                            </button>
                           </>
+                        ) : isTempPassword ? (
+                          <button
+                            onClick={() => setVerifyTarget(u)}
+                            title="Buat ulang sandi sementara dengan verifikasi kamera"
+                          >
+                            Reset Ulang
+                          </button>
                         ) : (
-                          <span className="muted-text">-</span>
+                          <button
+                            onClick={() => setVerifyTarget(u)}
+                            title="Reset paksa password akun ini dengan verifikasi kamera"
+                          >
+                            Force Reset
+                          </button>
                         )}
                       </td>
                     </tr>
@@ -4650,6 +5534,90 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
           </table>
         </div>
       </section>
+
+      {createModalOpen && (
+        <CreateUserModal
+          onClose={() => setCreateModalOpen(false)}
+          onCreated={handleUserCreated}
+        />
+      )}
+
+      {createdResult && (
+        <Modal
+          title="Akun Pengguna Berhasil Dibuat"
+          onClose={() => setCreatedResult(null)}
+        >
+          <p style={{ marginBottom: 10 }}>
+            Berikan detail login berikut kepada{' '}
+            <strong>{createdResult.name}</strong> ({createdResult.role}):
+          </p>
+
+          <div
+            style={{
+              padding: '12px 14px',
+              borderRadius: 8,
+              border: '1px solid var(--border-color, #cbd5e1)',
+              background: 'rgba(148, 163, 184, 0.08)',
+              marginBottom: 12,
+              fontSize: 13.5,
+              lineHeight: 1.7,
+            }}
+          >
+            <div>
+              <span className="muted-text">Email:</span>{' '}
+              <strong>{createdResult.email}</strong>
+            </div>
+            <div>
+              <span className="muted-text">Password Awal:</span>{' '}
+              <code style={{ fontWeight: 800, fontSize: 15 }}>
+                {createdResult.password}
+              </code>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() =>
+                copyText(
+                  `Email: ${createdResult.email}\nPassword: ${createdResult.password}`,
+                  'Email & Password'
+                )
+              }
+            >
+              Salin Email & Password
+            </button>
+          </div>
+
+          {createdResult.mustChangePassword && (
+            <p className="hint">
+              Saat pertama kali login, <strong>{createdResult.name}</strong>{' '}
+              akan otomatis diarahkan ke halaman{' '}
+              <strong>Account & Profile</strong> untuk membuat password
+              pribadinya.
+            </p>
+          )}
+
+          <div className="form-actions" style={{ marginTop: 14 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setCreatedResult(null)}
+            >
+              Selesai
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {verifyTarget && (
+        <ForceResetCameraModal
+          target={verifyTarget}
+          onClose={() => setVerifyTarget(null)}
+          onSuccess={handleCameraResetSuccess}
+        />
+      )}
 
       {resetResult && (
         <Modal
@@ -4687,15 +5655,20 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
             <button
               type="button"
               className="primary"
-              onClick={() => copyTempPassword(resetResult.temporaryPassword)}
+              onClick={() =>
+                copyText(resetResult.temporaryPassword, 'Password sementara')
+              }
             >
               Salin Password
             </button>
           </div>
 
           <p className="hint">
-            Ingatkan pengguna untuk segera mengganti password setelah berhasil
-            masuk melalui menu <strong>Account &amp; Profile</strong>.
+            Bukti foto verifikasi telah tersimpan di{' '}
+            <strong>Log Bukti Foto</strong>. Status akun kini menjadi{' '}
+            <strong>Menunggu Ganti Sandi</strong> dan akan otomatis kembali{' '}
+            <strong>Normal</strong> setelah {resetResult.name} membuat password
+            barunya.
           </p>
 
           <div className="form-actions" style={{ marginTop: 14 }}>
@@ -4705,6 +5678,81 @@ function UsersPage({ currentUser, onRefreshNotifications }) {
               onClick={() => setResetResult(null)}
             >
               Selesai
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {logsModalOpen && (
+        <Modal
+          title="Log Bukti Foto Reset Password"
+          onClose={() => setLogsModalOpen(false)}
+        >
+          {loadingLogs ? (
+            <p className="muted-text">Memuat riwayat bukti foto...</p>
+          ) : resetLogs.length === 0 ? (
+            <p className="muted-text">
+              Belum ada riwayat reset password yang tercatat.
+            </p>
+          ) : (
+            <div style={{ maxHeight: 420, overflowY: 'auto' }}>
+              {resetLogs.map((log) => (
+                <div
+                  key={log.id}
+                  style={{
+                    display: 'flex',
+                    gap: 12,
+                    alignItems: 'flex-start',
+                    padding: '10px 0',
+                    borderBottom:
+                      '1px solid var(--border-color, rgba(148,163,184,0.2))',
+                  }}
+                >
+                  <a
+                    href={log.photo_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Klik untuk memperbesar foto"
+                  >
+                    <img
+                      src={log.photo_url}
+                      alt="Bukti Verifikasi"
+                      style={{
+                        width: 84,
+                        height: 64,
+                        objectFit: 'cover',
+                        borderRadius: 6,
+                        border: '1px solid var(--border-color, #475569)',
+                      }}
+                    />
+                  </a>
+                  <div style={{ flex: 1, fontSize: 12.5 }}>
+                    <div>
+                      <strong>Pelaku:</strong> {log.admin?.name || '-'} →{' '}
+                      <strong>Target:</strong> {log.target_user?.name || '-'}
+                    </div>
+                    <div className="muted-text">
+                      Waktu: {formatDate(log.created_at)} • IP:{' '}
+                      {log.ip_address || '-'}
+                    </div>
+                    {log.reason && (
+                      <div style={{ marginTop: 2 }}>
+                        Alasan: <em>{log.reason}</em>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="form-actions" style={{ marginTop: 14 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setLogsModalOpen(false)}
+            >
+              Tutup
             </button>
           </div>
         </Modal>
@@ -4753,6 +5801,7 @@ function App() {
   const prevDraftCountRef = useRef(null);
   const prevRejectedIdsRef = useRef(null);
   const prevResetUserIdsRef = useRef(null);
+  const hasWarnedTempPassRef = useRef(false);
 
   const handleUserUpdate = useCallback((nextUser) => {
     setUser(nextUser);
@@ -5086,6 +6135,7 @@ function App() {
   useEffect(() => {
     if (!token) {
       handleUserUpdate(null);
+      hasWarnedTempPassRef.current = false;
       setBooting(false);
       return undefined;
     }
@@ -5095,13 +6145,35 @@ function App() {
     setBooting(!cachedUser);
     setAuthError('');
 
+    const enforceTempPasswordRedirect = (targetUser) => {
+      if (!targetUser?.must_change_password) {
+        hasWarnedTempPassRef.current = false;
+        return;
+      }
+
+      setView('profile');
+      if (!hasWarnedTempPassRef.current) {
+        hasWarnedTempPassRef.current = true;
+        showToast(
+          'Anda masuk dengan password sementara. Segera buat password baru di halaman Account & Profile.',
+          'error'
+        );
+      }
+    };
+
+    if (cachedUser) {
+      enforceTempPasswordRedirect(cachedUser);
+    }
+
     const syncProfile = () => {
       api
         .get('/profile')
         .then((r) => {
           if (ignore) return;
-          handleUserUpdate(r.data.user);
+          const nextUser = r.data.user;
+          handleUserUpdate(nextUser);
           setBooting(false);
+          enforceTempPasswordRedirect(nextUser);
         })
         .catch((e) => {
           if (ignore) return;
@@ -5114,7 +6186,7 @@ function App() {
         });
     };
 
-    const timer = cachedUser ? window.setTimeout(syncProfile, 4000) : null;
+    const timer = cachedUser ? window.setTimeout(syncProfile, 1500) : null;
     if (!cachedUser) {
       syncProfile();
     }
@@ -5134,6 +6206,7 @@ function App() {
       localStorage.removeItem('token');
       clearPageCache();
       handleUserUpdate(null);
+      hasWarnedTempPassRef.current = false;
       setToken(null);
       setView('dashboard');
       setViewHistory([]);
@@ -5157,6 +6230,17 @@ function App() {
 
   const notificationItems = useMemo(() => {
     const list = [];
+
+    if (user?.must_change_password) {
+      list.push({
+        id: 'must-change-password',
+        targetView: 'profile',
+        title: 'Segera Ganti Password Sementara',
+        description:
+          'Akun Anda masih menggunakan password sementara dari Administrator. Klik untuk membuat password baru.',
+        count: 1,
+      });
+    }
 
     if (admin && notifications.passwordResetUsers?.length > 0) {
       const names = notifications.passwordResetUsers
@@ -5234,7 +6318,7 @@ function App() {
     }
 
     return list;
-  }, [notifications, admin]);
+  }, [notifications, admin, user?.must_change_password]);
 
   const handleNotificationSelect = (item) => {
     if (item.acknowledgeRejected && user?.id) {
@@ -5370,6 +6454,7 @@ function App() {
       label: 'Account & Profile',
       icon: 'profile',
       section: 'SYSTEM',
+      badge: user?.must_change_password ? 1 : 0,
     },
   ];
 

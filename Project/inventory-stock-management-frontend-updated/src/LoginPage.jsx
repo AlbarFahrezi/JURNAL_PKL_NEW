@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { login, register } from './services/auth';
+import api from './services/api';
 import './LoginPage.css';
 
 function translateErrorText(raw) {
@@ -150,6 +151,7 @@ export default function LoginPage({ onSuccess }) {
   const [remember, setRemember] = useState(() => Boolean(readSavedEmail()));
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
+  const [resetNote, setResetNote] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [capsOn, setCapsOn] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -162,10 +164,11 @@ export default function LoginPage({ onSuccess }) {
     }
   };
 
-  const toggleMode = () => {
-    setMode((prev) => (prev === 'login' ? 'register' : 'login'));
+  const switchMode = (nextMode) => {
+    setMode(nextMode);
     setError('');
     setSuccess('');
+    setCapsOn(false);
   };
 
   const submit = async (e) => {
@@ -191,11 +194,21 @@ export default function LoginPage({ onSuccess }) {
         localStorage.setItem('token', token);
         writeSavedEmail(remember ? email : '');
         onSuccess(token);
-      } else {
+      } else if (mode === 'register') {
         await register(name, email, password);
         setSuccess('Akun berhasil dibuat. Silakan masuk.');
         setMode('login');
         setPassword('');
+      } else if (mode === 'forgot') {
+        const res = await api.post('/password-reset-requests', {
+          email,
+          note: resetNote.trim() || undefined,
+        });
+        setSuccess(
+          res?.data?.message ||
+            'Permintaan reset password berhasil dikirim ke Administrator.'
+        );
+        setResetNote('');
       }
     } catch (err) {
       setError(messageFromError(err));
@@ -215,12 +228,18 @@ export default function LoginPage({ onSuccess }) {
 
         <div className="lg-card">
           <h1 className="lg-title">
-            {mode === 'login' ? 'Masuk' : 'Buat akun'}
+            {mode === 'login'
+              ? 'Masuk'
+              : mode === 'register'
+                ? 'Buat akun'
+                : 'Lupa password'}
           </h1>
           <p className="lg-subtitle">
             {mode === 'login'
               ? 'Silakan masuk untuk melanjutkan.'
-              : 'Lengkapi data di bawah untuk mendaftar.'}
+              : mode === 'register'
+                ? 'Lengkapi data di bawah untuk mendaftar.'
+                : 'Masukkan email akun Anda untuk meminta reset password ke Administrator.'}
           </p>
 
           {error && (
@@ -260,35 +279,49 @@ export default function LoginPage({ onSuccess }) {
               />
             </label>
 
-            <label className="lg-field">
-              <span className="lg-label">Password</span>
-              <div className="lg-pass-wrap">
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={
-                    mode === 'login' ? 'current-password' : 'new-password'
-                  }
-                  onKeyDown={trackCaps}
-                  onKeyUp={trackCaps}
-                  onBlur={() => setCapsOn(false)}
-                  required
-                />
-                <button
-                  type="button"
-                  className="lg-eye"
-                  onClick={() => setShowPass((s) => !s)}
-                  aria-label={
-                    showPass ? 'Sembunyikan password' : 'Tampilkan password'
-                  }
-                >
-                  <EyeIcon open={showPass} />
-                </button>
-              </div>
-            </label>
+            {mode !== 'forgot' && (
+              <label className="lg-field">
+                <span className="lg-label">Password</span>
+                <div className="lg-pass-wrap">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete={
+                      mode === 'login' ? 'current-password' : 'new-password'
+                    }
+                    onKeyDown={trackCaps}
+                    onKeyUp={trackCaps}
+                    onBlur={() => setCapsOn(false)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="lg-eye"
+                    onClick={() => setShowPass((s) => !s)}
+                    aria-label={
+                      showPass ? 'Sembunyikan password' : 'Tampilkan password'
+                    }
+                  >
+                    <EyeIcon open={showPass} />
+                  </button>
+                </div>
+              </label>
+            )}
 
-            {capsOn && (
+            {mode === 'forgot' && (
+              <label className="lg-field">
+                <span className="lg-label">Catatan (opsional)</span>
+                <input
+                  type="text"
+                  placeholder="Contoh: Operator Gudang A, lupa password"
+                  value={resetNote}
+                  onChange={(e) => setResetNote(e.target.value)}
+                />
+              </label>
+            )}
+
+            {mode !== 'forgot' && capsOn && (
               <p className="lg-caps" role="status">
                 Caps Lock aktif
               </p>
@@ -309,14 +342,41 @@ export default function LoginPage({ onSuccess }) {
             )}
 
             {mode === 'login' && (
-              <label className="lg-remember">
-                <input
-                  type="checkbox"
-                  checked={remember}
-                  onChange={(e) => setRemember(e.target.checked)}
-                />
-                <span>Ingat email</span>
-              </label>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <label className="lg-remember" style={{ margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                  />
+                  <span>Ingat email</span>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => switchMode('forgot')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    color: 'inherit',
+                    opacity: 0.85,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                  }}
+                >
+                  Lupa password?
+                </button>
+              </div>
             )}
 
             <button type="submit" className="lg-btn" disabled={loading}>
@@ -324,11 +384,43 @@ export default function LoginPage({ onSuccess }) {
                 ? 'Memproses...'
                 : mode === 'login'
                   ? 'Masuk'
-                  : 'Daftar'}
+                  : mode === 'register'
+                    ? 'Daftar'
+                    : 'Kirim Permintaan Reset'}
             </button>
           </form>
 
-          
+          {mode === 'forgot' && (
+            <div style={{ marginTop: 14, textAlign: 'center' }}>
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: 0,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: 'inherit',
+                  opacity: 0.85,
+                  cursor: 'pointer',
+                }}
+              >
+                ← Kembali ke halaman Masuk
+              </button>
+              <p
+                style={{
+                  marginTop: 10,
+                  fontSize: 12,
+                  opacity: 0.65,
+                  lineHeight: 1.4,
+                }}
+              >
+                Untuk Administrator yang lupa password, hubungi Administrator
+                lain atau lakukan pemulihan melalui CLI server.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </main>

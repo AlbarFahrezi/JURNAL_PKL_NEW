@@ -10,13 +10,15 @@ use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\TransactionController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\UserController;
 
 // =====================================================
-// AUTHENTICATION
+// AUTHENTICATION & PASSWORD RESET REQUEST
 // =====================================================
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/password-reset-requests', [UserController::class, 'requestReset']);
 
 // =====================================================
 // PROTECTED ROUTES (ADMINISTRATOR & OPERATOR)
@@ -87,5 +89,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/stock-in', [StockController::class, 'stockIn']);
         Route::post('/stock-out', [StockController::class, 'stockOut']);
         Route::post('/stock-adjustment', [StockController::class, 'stockAdjustment']);
+
+        // User Management & Password Reset Approval
+        Route::get('/users', [UserController::class, 'index']);
+        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword']);
+        Route::post('/users/{user}/dismiss-reset', [UserController::class, 'dismissReset']);
     });
 });

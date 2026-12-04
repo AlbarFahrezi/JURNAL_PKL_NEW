@@ -16,6 +16,168 @@ import './App.css';
 
 const DashboardCharts = lazy(() => import('./DashboardCharts'));
 
+const MOBILE_TABLE_STYLES = `
+@media (max-width: 768px) {
+  main,
+  .main-content,
+  .app-content,
+  .content {
+    padding-bottom: 76px !important;
+  }
+
+  .toolbar,
+  .filter-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .toolbar > .search,
+  .filter-grid > input[placeholder*="Cari"],
+  .toolbar > button:last-child,
+  .filter-grid > button:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .table-wrap,
+  .table-wrapper {
+    overflow-x: visible !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .table-wrap table,
+  .table-wrapper table,
+  .table-wrap tbody,
+  .table-wrapper tbody,
+  .table-wrap tr,
+  .table-wrapper tr,
+  .table-wrap td,
+  .table-wrapper td {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .table-wrap thead,
+  .table-wrapper thead {
+    display: none !important;
+  }
+
+  .table-wrap tbody tr,
+  .table-wrapper tbody tr {
+    border: 1px solid var(--border-color, rgba(148, 163, 184, 0.25));
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    background: rgba(148, 163, 184, 0.04);
+  }
+
+  .table-wrap tbody tr:last-child,
+  .table-wrapper tbody tr:last-child {
+    margin-bottom: 0;
+  }
+
+  .table-wrap td.col-no,
+  .table-wrapper td.col-no {
+    display: none !important;
+  }
+
+  .table-wrap td.col-primary,
+  .table-wrapper td.col-primary {
+    font-size: 14.5px;
+    font-weight: 700;
+    padding: 0 0 8px 0 !important;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border-color, rgba(148, 163, 184, 0.18));
+    text-align: left !important;
+    white-space: normal !important;
+  }
+
+  .table-wrap td[data-label],
+  .table-wrapper td[data-label] {
+    display: flex !important;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 0 !important;
+    border: none !important;
+    text-align: right;
+    font-size: 13px;
+    white-space: normal !important;
+    word-break: break-word;
+  }
+
+  .table-wrap td[data-label]::before,
+  .table-wrapper td[data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0.7;
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .table-wrap td.actions,
+  .table-wrapper td.actions {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 10px 0 0 0 !important;
+    border-top: 1px solid var(--border-color, rgba(148, 163, 184, 0.18));
+  }
+
+  .table-wrap td.actions::before,
+  .table-wrapper td.actions::before {
+    display: none !important;
+  }
+
+  .table-wrap td.actions button,
+  .table-wrapper td.actions button {
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+
+  .table-wrap td[colspan],
+  .table-wrapper td[colspan] {
+    text-align: center !important;
+    padding: 16px 8px !important;
+  }
+
+  .notification-fab-wrap {
+    right: 12px !important;
+    bottom: 14px !important;
+  }
+
+  .notification-fab-btn {
+    width: 38px !important;
+    height: 38px !important;
+  }
+
+  .notification-popover {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 60px !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+
+  .back-to-top {
+    right: 58px !important;
+    bottom: 14px !important;
+    width: 38px !important;
+    height: 38px !important;
+    padding: 0 !important;
+  }
+}
+`;
+
 const emptyPagination = {
   current_page: 1,
   per_page: 10,
@@ -24,6 +186,49 @@ const emptyPagination = {
   from: 0,
   to: 0,
 };
+
+// Cache sesi per halaman (memori + sessionStorage) agar reload & pindah menu instan
+const memoryCache = {};
+const CACHE_PREFIX = 'inv_page_cache_';
+
+function getPageCache(key) {
+  if (memoryCache[key] !== undefined) {
+    return memoryCache[key];
+  }
+  try {
+    const raw = sessionStorage.getItem(`${CACHE_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    memoryCache[key] = parsed;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function setPageCache(key, value) {
+  memoryCache[key] = value;
+  try {
+    sessionStorage.setItem(`${CACHE_PREFIX}${key}`, JSON.stringify(value));
+  } catch {
+    // abaikan jika kuota sessionStorage penuh
+  }
+}
+
+function clearPageCache() {
+  Object.keys(memoryCache).forEach((key) => {
+    delete memoryCache[key];
+  });
+  try {
+    Object.keys(sessionStorage).forEach((key) => {
+      if (key.startsWith(CACHE_PREFIX)) {
+        sessionStorage.removeItem(key);
+      }
+    });
+  } catch {
+    // abaikan error storage
+  }
+}
 
 function messageFromError(error) {
   const data = error?.response?.data;
@@ -71,7 +276,7 @@ function confirmDialog({
 
 /*
 |--------------------------------------------------------------------------
-| Helper untuk membaca response Laravel
+| Helper untuk membaca response Laravel & Storage
 |--------------------------------------------------------------------------
 */
 
@@ -87,6 +292,37 @@ function unwrap(response) {
   }
 
   return payload;
+}
+
+function readJsonStorage(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // abaikan jika storage penuh
+  }
+}
+
+function isOwnedByUser(trx, targetUser) {
+  if (!trx || !targetUser) return false;
+  const trxUserId = trx.user_id ?? trx.user?.id;
+  if (
+    trxUserId !== undefined &&
+    trxUserId !== null &&
+    targetUser.id !== undefined &&
+    targetUser.id !== null
+  ) {
+    return Number(trxUserId) === Number(targetUser.id);
+  }
+  return Boolean(trx.user?.name && trx.user.name === targetUser.name);
 }
 
 function formatRupiah(value) {
@@ -290,6 +526,7 @@ function NotificationCenter({ items, onSelect }) {
   return (
     <div
       ref={wrapRef}
+      className="notification-fab-wrap"
       style={{
         position: 'fixed',
         right: 18,
@@ -299,17 +536,17 @@ function NotificationCenter({ items, onSelect }) {
     >
       {open && (
         <div
+          className="card notification-popover"
           style={{
             position: 'absolute',
             right: 0,
             bottom: 54,
             width: 320,
             maxWidth: 'calc(100vw - 32px)',
-            background: 'var(--card-bg, #ffffff)',
-            color: 'var(--text-color, #0f172a)',
-            border: '1px solid var(--border-color, #cbd5e1)',
+            padding: 0,
+            margin: 0,
             borderRadius: 12,
-            boxShadow: '0 14px 34px rgba(15, 23, 42, 0.22)',
+            boxShadow: '0 14px 34px rgba(15, 23, 42, 0.32)',
             overflow: 'hidden',
           }}
           role="dialog"
@@ -321,7 +558,8 @@ function NotificationCenter({ items, onSelect }) {
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '12px 14px',
-              borderBottom: '1px solid var(--border-color, #e2e8f0)',
+              borderBottom:
+                '1px solid var(--border-color, rgba(148, 163, 184, 0.22))',
               fontWeight: 700,
               fontSize: 13.5,
             }}
@@ -369,7 +607,8 @@ function NotificationCenter({ items, onSelect }) {
                     textAlign: 'left',
                     background: 'transparent',
                     border: 'none',
-                    borderBottom: '1px solid var(--border-color, #f1f5f9)',
+                    borderBottom:
+                      '1px solid var(--border-color, rgba(148, 163, 184, 0.16))',
                     borderRadius: 0,
                     padding: '11px 14px',
                     display: 'flex',
@@ -380,12 +619,13 @@ function NotificationCenter({ items, onSelect }) {
                     color: 'inherit',
                   }}
                 >
-                  <div style={{ flex: 1 }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
                     <div
                       style={{
                         fontSize: 13,
                         fontWeight: 700,
                         marginBottom: 2,
+                        wordBreak: 'break-word',
                       }}
                     >
                       {item.title}
@@ -395,6 +635,7 @@ function NotificationCenter({ items, onSelect }) {
                         fontSize: 12,
                         opacity: 0.78,
                         lineHeight: 1.35,
+                        wordBreak: 'break-word',
                       }}
                     >
                       {item.description}
@@ -428,6 +669,7 @@ function NotificationCenter({ items, onSelect }) {
 
       <button
         type="button"
+        className="notification-fab-btn"
         onClick={() => setOpen((prev) => !prev)}
         aria-label="Buka Notifikasi"
         title={
@@ -502,10 +744,12 @@ function NotificationCenter({ items, onSelect }) {
 */
 
 function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [period, setPeriod] = useState('7days');
+  const [data, setData] = useState(() => getPageCache('dashboard_7days'));
+  const [loading, setLoading] = useState(
+    () => !getPageCache('dashboard_7days')
+  );
+  const [error, setError] = useState('');
 
   const load = useCallback(
     async (showLoading = false, signal) => {
@@ -522,28 +766,37 @@ function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
         });
 
         const payload = unwrap(response);
+        setPageCache(`dashboard_${period}`, payload);
         setData(payload);
         onSyncDashboardStats?.(payload);
       } catch (e) {
         if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [period, onSyncDashboardStats]
   );
 
   useEffect(() => {
+    const cached = getPageCache(`dashboard_${period}`);
+    if (cached) {
+      setData(cached);
+    }
     const controller = new AbortController();
-    load(true, controller.signal);
+    load(!cached, controller.signal);
 
     return () => controller.abort();
-  }, [load]);
+  }, [load, period]);
 
   useEffect(() => {
     const interval = setInterval(() => {
-      load(false);
+      if (document.visibilityState === 'visible') {
+        load(false);
+      }
     }, 60000);
 
     return () => clearInterval(interval);
@@ -573,7 +826,7 @@ function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
     return (
       <PageTitle
         title="Dashboard"
-        subtitle="Memuat ringkasan operasional inventory..."
+        subtitle="Sedang memuat ringkasan operasional inventory..."
       />
     );
   }
@@ -586,7 +839,7 @@ function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
         action={
           <button onClick={() => load(false)} disabled={loading}>
             <Icon name="refresh" size={14} />
-            <span>{loading ? 'Memuat...' : 'Refresh'}</span>
+            <span>{loading ? 'Menyegarkan...' : 'Refresh'}</span>
           </button>
         }
       />
@@ -635,7 +888,7 @@ function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
           <Suspense
             fallback={
               <section className="dashboard-chart-card">
-                <p className="muted-text">Memuat grafik...</p>
+                <p className="muted-text">Sedang memuat grafik...</p>
               </section>
             }
           >
@@ -671,9 +924,11 @@ function Dashboard({ user, onQuickRestock, onSyncDashboardStats }) {
                   <tbody>
                     {data.low_stock_products.map((product) => (
                       <tr key={product.id}>
-                        <td>{product.name}</td>
-                        <td className="mono">{product.sku}</td>
-                        <td>
+                        <td className="col-primary">{product.name}</td>
+                        <td className="mono" data-label="SKU">
+                          {product.sku}
+                        </td>
+                        <td data-label="Sisa Stok">
                           <span className="stock-low">
                             {numberFormat(product.stock)}
                           </span>
@@ -748,9 +1003,12 @@ function MasterPage({ type, canManage }) {
   };
 
   const cfg = configs[type];
+  const initialCache = getPageCache(`master_${type}`);
 
-  const [items, setItems] = useState([]);
-  const [pagination, setPagination] = useState(emptyPagination);
+  const [items, setItems] = useState(() => initialCache?.items || []);
+  const [pagination, setPagination] = useState(
+    () => initialCache?.pagination || emptyPagination
+  );
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -759,7 +1017,8 @@ function MasterPage({ type, canManage }) {
   const [sortOrder, setSortOrder] = useState('desc');
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [hasLoaded, setHasLoaded] = useState(() => Boolean(initialCache));
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -792,13 +1051,33 @@ function MasterPage({ type, canManage }) {
           signal,
         });
 
-        setItems(unwrap(r) || []);
-        setPagination(r.data.pagination || emptyPagination);
+        const nextItems = unwrap(r) || [];
+        const nextPagination = r.data.pagination || emptyPagination;
+
+        setItems(nextItems);
+        setPagination(nextPagination);
+        setHasLoaded(true);
+
+        if (
+          !debouncedSearch &&
+          targetPage === 1 &&
+          perPage === 10 &&
+          sortBy === 'created_at' &&
+          sortOrder === 'desc'
+        ) {
+          setPageCache(`master_${type}`, {
+            items: nextItems,
+            pagination: nextPagination,
+          });
+        }
       } catch (e) {
         if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
+        setHasLoaded(true);
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [type, debouncedSearch, page, perPage, sortBy, sortOrder]
@@ -862,6 +1141,8 @@ function MasterPage({ type, canManage }) {
       showToast(errorMessage, 'error');
     }
   };
+
+  const colCount = cfg.fields.length + (canManage ? 2 : 1);
 
   return (
     <>
@@ -943,60 +1224,74 @@ function MasterPage({ type, canManage }) {
           </button>
         </div>
 
-        {loading ? (
-          <p className="muted-text">Memuat data...</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  {cfg.fields.map((f) => (
-                    <th key={f.key}>{f.label}</th>
-                  ))}
-                  {canManage && <th>Aksi</th>}
-                </tr>
-              </thead>
+        <div
+          className="table-wrap"
+          style={{ opacity: loading && items.length > 0 ? 0.7 : 1 }}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                {cfg.fields.map((f) => (
+                  <th key={f.key}>{f.label}</th>
+                ))}
+                {canManage && <th>Aksi</th>}
+              </tr>
+            </thead>
 
-              <tbody>
-                {items.length === 0 ? (
-                  <tr>
-                    <td colSpan={cfg.fields.length + (canManage ? 2 : 1)}>
-                      Tidak ada data.
+            <tbody>
+              {items.length === 0 ? (
+                <tr>
+                  <td colSpan={colCount} className="muted-text">
+                    {loading || !hasLoaded
+                      ? 'Sedang memuat data...'
+                      : 'Tidak ada data.'}
+                  </td>
+                </tr>
+              ) : (
+                items.map((item, idx) => (
+                  <tr key={item.id}>
+                    <td className="mono col-no">
+                      {((pagination.current_page || page) - 1) *
+                        (pagination.per_page || perPage) +
+                        idx +
+                        1}
                     </td>
-                  </tr>
-                ) : (
-                  items.map((item) => (
-                    <tr key={item.id}>
-                      <td className="mono">{item.id}</td>
-                      {cfg.fields.map((f) => (
-                        <td key={f.key}>{item[f.key] || '-'}</td>
-                      ))}
-                      {canManage && (
-                        <td className="actions">
-                          <button
-                            onClick={() => {
-                              setForm({ ...item });
-                              setModal('edit');
-                            }}
-                          >
-                            Edit
-                          </button>
-                          <button
-                            className="danger-text"
-                            onClick={() => remove(item)}
-                          >
-                            Hapus
-                          </button>
+                    {cfg.fields.map((f, fIdx) =>
+                      fIdx === 0 ? (
+                        <td key={f.key} className="col-primary">
+                          {item[f.key] || '-'}
                         </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                      ) : (
+                        <td key={f.key} data-label={f.label}>
+                          {item[f.key] || '-'}
+                        </td>
+                      )
+                    )}
+                    {canManage && (
+                      <td className="actions">
+                        <button
+                          onClick={() => {
+                            setForm({ ...item });
+                            setModal('edit');
+                          }}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          className="danger-text"
+                          onClick={() => remove(item)}
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
         <Pagination pagination={pagination} onPage={(p) => setPage(p)} />
       </section>
@@ -1074,11 +1369,21 @@ function Field({
 */
 
 function ProductPage({ canManage, onRefreshNotifications }) {
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [suppliers, setSuppliers] = useState([]);
-  const [warehouses, setWarehouses] = useState([]);
-  const [pagination, setPagination] = useState(emptyPagination);
+  const initialCache = getPageCache('products');
+
+  const [products, setProducts] = useState(() => initialCache?.items || []);
+  const [categories, setCategories] = useState(
+    () => getPageCache('opt_categories') || []
+  );
+  const [suppliers, setSuppliers] = useState(
+    () => getPageCache('opt_suppliers') || []
+  );
+  const [warehouses, setWarehouses] = useState(
+    () => getPageCache('opt_warehouses') || []
+  );
+  const [pagination, setPagination] = useState(
+    () => initialCache?.pagination || emptyPagination
+  );
 
   const [filters, setFilters] = useState({
     search: '',
@@ -1094,7 +1399,8 @@ function ProductPage({ canManage, onRefreshNotifications }) {
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [hasLoaded, setHasLoaded] = useState(() => Boolean(initialCache));
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -1111,30 +1417,49 @@ function ProductPage({ canManage, onRefreshNotifications }) {
     return () => clearTimeout(timer);
   }, [filters.search]);
 
-  const loadOptions = useCallback(async () => {
+  const loadCategoriesOnly = useCallback(async () => {
+    if (getPageCache('opt_categories')?.length) return;
     try {
-      const requests = [
-        api.get('/categories', {
-          params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
-        }),
-      ];
+      const c = await api.get('/categories', {
+        params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+      });
+      const list = unwrap(c) || [];
+      setCategories(list);
+      setPageCache('opt_categories', list);
+    } catch {
+      // abaikan error opsi filter sekunder
+    }
+  }, []);
 
-      if (canManage) {
-        requests.push(
-          api.get('/suppliers', {
-            params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
-          }),
-          api.get('/warehouses', {
-            params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
-          })
-        );
+  const ensureFormOptions = useCallback(async () => {
+    try {
+      if (!getPageCache('opt_categories')?.length) {
+        const c = await api.get('/categories', {
+          params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+        });
+        const list = unwrap(c) || [];
+        setCategories(list);
+        setPageCache('opt_categories', list);
       }
 
-      const [c, s, w] = await Promise.all(requests);
-      setCategories(unwrap(c) || []);
       if (canManage) {
-        setSuppliers(unwrap(s) || []);
-        setWarehouses(unwrap(w) || []);
+        if (!getPageCache('opt_suppliers')?.length) {
+          const s = await api.get('/suppliers', {
+            params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+          });
+          const list = unwrap(s) || [];
+          setSuppliers(list);
+          setPageCache('opt_suppliers', list);
+        }
+
+        if (!getPageCache('opt_warehouses')?.length) {
+          const w = await api.get('/warehouses', {
+            params: { per_page: 100, sort_by: 'name', sort_order: 'asc' },
+          });
+          const list = unwrap(w) || [];
+          setWarehouses(list);
+          setPageCache('opt_warehouses', list);
+        }
       }
     } catch (e) {
       setError(messageFromError(e));
@@ -1161,13 +1486,38 @@ function ProductPage({ canManage, onRefreshNotifications }) {
           signal,
         });
 
-        setProducts(unwrap(r) || []);
-        setPagination(r.data.pagination || emptyPagination);
+        const nextProducts = unwrap(r) || [];
+        const nextPagination = r.data.pagination || emptyPagination;
+
+        setProducts(nextProducts);
+        setPagination(nextPagination);
+        setHasLoaded(true);
+
+        if (
+          !debouncedSearch &&
+          !filters.category_id &&
+          !filters.date_from &&
+          !filters.date_to &&
+          targetPage === 1 &&
+          filters.per_page === 10 &&
+          filters.sort_by === 'created_at' &&
+          filters.sort_order === 'desc'
+        ) {
+          setPageCache('products', {
+            items: nextProducts,
+            pagination: nextPagination,
+          });
+        }
+
+        loadCategoriesOnly();
       } catch (e) {
         if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
+        setHasLoaded(true);
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [
@@ -1179,12 +1529,9 @@ function ProductPage({ canManage, onRefreshNotifications }) {
       filters.per_page,
       filters.sort_by,
       filters.sort_order,
+      loadCategoriesOnly,
     ]
   );
-
-  useEffect(() => {
-    loadOptions();
-  }, [loadOptions]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1282,6 +1629,7 @@ function ProductPage({ canManage, onRefreshNotifications }) {
 
   const startEdit = async (p) => {
     try {
+      ensureFormOptions();
       const r = await api.get(`/products/${p.id}`);
       setForm(unwrap(r));
       setModal('edit');
@@ -1289,6 +1637,8 @@ function ProductPage({ canManage, onRefreshNotifications }) {
       setError(messageFromError(e));
     }
   };
+
+  const colCount = canManage ? 8 : 7;
 
   return (
     <>
@@ -1304,6 +1654,7 @@ function ProductPage({ canManage, onRefreshNotifications }) {
             <button
               className="primary"
               onClick={() => {
+                ensureFormOptions();
                 setForm({
                   category_id: '',
                   supplier_id: '',
@@ -1397,64 +1748,74 @@ function ProductPage({ canManage, onRefreshNotifications }) {
           <button onClick={reset}>Reset Filter</button>
         </div>
 
-        {loading ? (
-          <p className="muted-text">Memuat product...</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
+        <div
+          className="table-wrap"
+          style={{ opacity: loading && products.length > 0 ? 0.7 : 1 }}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Nama</th>
+                <th>SKU</th>
+                <th>Kategori</th>
+                <th>Harga</th>
+                <th>Stok</th>
+                <th>Warehouse</th>
+                {canManage && <th>Aksi</th>}
+              </tr>
+            </thead>
+
+            <tbody>
+              {products.length === 0 ? (
                 <tr>
-                  <th>ID</th>
-                  <th>Nama</th>
-                  <th>SKU</th>
-                  <th>Kategori</th>
-                  <th>Harga</th>
-                  <th>Stok</th>
-                  <th>Warehouse</th>
-                  {canManage && <th>Aksi</th>}
+                  <td colSpan={colCount} className="muted-text">
+                    {loading || !hasLoaded
+                      ? 'Sedang memuat data...'
+                      : 'Tidak ada data product.'}
+                  </td>
                 </tr>
-              </thead>
-
-              <tbody>
-                {products.length === 0 ? (
-                  <tr>
-                    <td colSpan={canManage ? 8 : 7}>
-                      Tidak ada data product.
+              ) : (
+                products.map((p, idx) => (
+                  <tr key={p.id}>
+                    <td className="mono col-no">
+                      {((pagination.current_page || page) - 1) *
+                        (pagination.per_page || filters.per_page) +
+                        idx +
+                        1}
                     </td>
-                  </tr>
-                ) : (
-                  products.map((p) => (
-                    <tr key={p.id}>
-                      <td className="mono">{p.id}</td>
-                      <td>{p.name}</td>
-                      <td className="mono">{p.sku}</td>
-                      <td>{p.category?.name || '-'}</td>
-                      <td className="num">{formatRupiah(p.price)}</td>
-                      <td>
-                        <span className={p.stock <= 5 ? 'stock-low' : 'num'}>
-                          {p.stock}
-                        </span>
-                      </td>
-                      <td>{p.warehouse?.name || '-'}</td>
+                    <td className="col-primary">{p.name}</td>
+                    <td className="mono" data-label="SKU">
+                      {p.sku}
+                    </td>
+                    <td data-label="Kategori">{p.category?.name || '-'}</td>
+                    <td className="num" data-label="Harga">
+                      {formatRupiah(p.price)}
+                    </td>
+                    <td data-label="Stok">
+                      <span className={p.stock <= 5 ? 'stock-low' : 'num'}>
+                        {p.stock}
+                      </span>
+                    </td>
+                    <td data-label="Warehouse">{p.warehouse?.name || '-'}</td>
 
-                      {canManage && (
-                        <td className="actions">
-                          <button onClick={() => startEdit(p)}>Edit</button>
-                          <button
-                            className="danger-text"
-                            onClick={() => remove(p)}
-                          >
-                            Hapus
-                          </button>
-                        </td>
-                      )}
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                    {canManage && (
+                      <td className="actions">
+                        <button onClick={() => startEdit(p)}>Edit</button>
+                        <button
+                          className="danger-text"
+                          onClick={() => remove(p)}
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
         <Pagination pagination={pagination} onPage={setPage} />
       </section>
@@ -1565,7 +1926,9 @@ function SelectField({ label, value, onChange, options, required }) {
 */
 
 function StockPage({ onRefreshNotifications, lowStockThreshold = 5 }) {
-  const [products, setProducts] = useState([]);
+  const [products, setProducts] = useState(
+    () => getPageCache('opt_products_stock') || []
+  );
   const [mode, setMode] = useState('IN');
   const [form, setForm] = useState({
     product_id: '',
@@ -1574,7 +1937,9 @@ function StockPage({ onRefreshNotifications, lowStockThreshold = 5 }) {
     note: '',
   });
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(
+    () => !getPageCache('opt_products_stock')
+  );
 
   const loadProducts = useCallback(async (signal) => {
     setLoading(true);
@@ -1589,12 +1954,16 @@ function StockPage({ onRefreshNotifications, lowStockThreshold = 5 }) {
         },
         signal,
       });
-      setProducts(unwrap(response) || []);
+      const list = unwrap(response) || [];
+      setProducts(list);
+      setPageCache('opt_products_stock', list);
     } catch (e) {
       if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
       setError(messageFromError(e));
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -1739,9 +2108,11 @@ function StockPage({ onRefreshNotifications, lowStockThreshold = 5 }) {
                     Number(form.product_id) === Number(p.id) && mode === 'IN';
                   return (
                     <tr key={p.id}>
-                      <td>{p.name}</td>
-                      <td className="mono">{p.sku || '-'}</td>
-                      <td>
+                      <td className="col-primary">{p.name}</td>
+                      <td className="mono" data-label="SKU">
+                        {p.sku || '-'}
+                      </td>
+                      <td data-label="Sisa Stok">
                         <span className="stock-low">
                           {Number(p.stock ?? 0) <= 0
                             ? 'Habis (0)'
@@ -1844,15 +2215,20 @@ function StockPage({ onRefreshNotifications, lowStockThreshold = 5 }) {
 */
 
 function StockHistoryPage() {
-  const [items, setItems] = useState([]);
-  const [pagination, setPagination] = useState(emptyPagination);
+  const initialCache = getPageCache('history');
+
+  const [items, setItems] = useState(() => initialCache?.items || []);
+  const [pagination, setPagination] = useState(
+    () => initialCache?.pagination || emptyPagination
+  );
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [type, setType] = useState('');
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(10);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [hasLoaded, setHasLoaded] = useState(() => Boolean(initialCache));
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -1883,14 +2259,28 @@ function StockHistoryPage() {
           signal,
         });
 
-        setItems(unwrap(r) || []);
-        setPagination(r.data.pagination || emptyPagination);
+        const nextItems = unwrap(r) || [];
+        const nextPagination = r.data.pagination || emptyPagination;
+
+        setItems(nextItems);
+        setPagination(nextPagination);
+        setHasLoaded(true);
+
+        if (!debouncedSearch && !type && p === 1 && perPage === 10) {
+          setPageCache('history', {
+            items: nextItems,
+            pagination: nextPagination,
+          });
+        }
       } catch (e) {
         if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
         showToast(messageFromError(e), 'error');
+        setHasLoaded(true);
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
     [debouncedSearch, type, page, perPage]
@@ -1959,51 +2349,61 @@ function StockHistoryPage() {
           </button>
         </div>
 
-        {loading ? (
-          <p className="muted-text">Memuat riwayat...</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Product</th>
-                  <th>Tipe</th>
-                  <th>Qty</th>
-                  <th>Perubahan Stok</th>
-                  <th>Catatan</th>
-                  <th>Tanggal</th>
-                </tr>
-              </thead>
+        <div
+          className="table-wrap"
+          style={{ opacity: loading && items.length > 0 ? 0.7 : 1 }}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Product</th>
+                <th>Tipe</th>
+                <th>Qty</th>
+                <th>Perubahan Stok</th>
+                <th>Catatan</th>
+                <th>Tanggal</th>
+              </tr>
+            </thead>
 
-              <tbody>
-                {items.length === 0 ? (
-                  <tr>
-                    <td colSpan="7">Tidak ada data.</td>
+            <tbody>
+              {items.length === 0 ? (
+                <tr>
+                  <td colSpan="7" className="muted-text">
+                    {loading || !hasLoaded
+                      ? 'Sedang memuat data...'
+                      : 'Tidak ada data.'}
+                  </td>
+                </tr>
+              ) : (
+                items.map((i, idx) => (
+                  <tr key={i.id}>
+                    <td className="mono col-no">
+                      {((pagination.current_page || page) - 1) *
+                        (pagination.per_page || perPage) +
+                        idx +
+                        1}
+                    </td>
+                    <td className="col-primary">{i.product?.name || '-'}</td>
+                    <td data-label="Tipe">
+                      <span className={`badge ${i.type.toLowerCase()}`}>
+                        {i.type}
+                      </span>
+                    </td>
+                    <td className="num" data-label="Qty">
+                      {i.quantity}
+                    </td>
+                    <td className="mono" data-label="Perubahan Stok">
+                      {i.stock_before} → {i.stock_after}
+                    </td>
+                    <td data-label="Catatan">{i.note || '-'}</td>
+                    <td data-label="Tanggal">{formatDate(i.created_at)}</td>
                   </tr>
-                ) : (
-                  items.map((i) => (
-                    <tr key={i.id}>
-                      <td className="mono">{i.id}</td>
-                      <td>{i.product?.name || '-'}</td>
-                      <td>
-                        <span className={`badge ${i.type.toLowerCase()}`}>
-                          {i.type}
-                        </span>
-                      </td>
-                      <td className="num">{i.quantity}</td>
-                      <td className="mono">
-                        {i.stock_before} → {i.stock_after}
-                      </td>
-                      <td>{i.note || '-'}</td>
-                      <td>{formatDate(i.created_at)}</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
         <Pagination pagination={pagination} onPage={setPage} />
       </section>
@@ -2024,11 +2424,21 @@ function TransactionsPage({
   onClearInitialRestock,
   initialStatusFilter,
   onClearInitialStatusFilter,
+  initialOwnerFilter,
+  onClearInitialOwnerFilter,
   onRefreshNotifications,
 }) {
-  const [items, setItems] = useState([]);
-  const [pagination, setPagination] = useState(emptyPagination);
-  const [products, setProducts] = useState([]);
+  const initialCache = !initialStatusFilter
+    ? getPageCache('transactions')
+    : null;
+
+  const [items, setItems] = useState(() => initialCache?.items || []);
+  const [pagination, setPagination] = useState(
+    () => initialCache?.pagination || emptyPagination
+  );
+  const [products, setProducts] = useState(
+    () => getPageCache('opt_products_trx') || []
+  );
   const [ownerFilter, setOwnerFilter] = useState('all');
 
   const [filters, setFilters] = useState({
@@ -2051,7 +2461,8 @@ function TransactionsPage({
 
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(() => !initialCache);
+  const [hasLoaded, setHasLoaded] = useState(() => Boolean(initialCache));
 
   useEffect(() => {
     if (!initialStatusFilter) return;
@@ -2060,6 +2471,13 @@ function TransactionsPage({
     setPage(1);
     onClearInitialStatusFilter?.();
   }, [initialStatusFilter, onClearInitialStatusFilter]);
+
+  useEffect(() => {
+    if (!initialOwnerFilter) return;
+
+    setOwnerFilter(initialOwnerFilter);
+    onClearInitialOwnerFilter?.();
+  }, [initialOwnerFilter, onClearInitialOwnerFilter]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -2074,14 +2492,17 @@ function TransactionsPage({
     return () => clearTimeout(t);
   }, [filters.search]);
 
-  const loadProducts = useCallback(async () => {
+  const ensureProductsLoaded = useCallback(async () => {
+    if (getPageCache('opt_products_trx')?.length) return;
     try {
       const r = await api.get('/products', {
         params: { per_page: 100 },
       });
-      setProducts(unwrap(r) || []);
-    } catch (e) {
-      setError(messageFromError(e));
+      const list = unwrap(r) || [];
+      setProducts(list);
+      setPageCache('opt_products_trx', list);
+    } catch {
+      // abaikan error sekunder
     }
   }, []);
 
@@ -2102,21 +2523,46 @@ function TransactionsPage({
           signal,
         });
 
-        setItems(unwrap(r) || []);
-        setPagination(r.data.pagination || emptyPagination);
+        const nextItems = unwrap(r) || [];
+        const nextPagination = r.data.pagination || emptyPagination;
+
+        setItems(nextItems);
+        setPagination(nextPagination);
+        setHasLoaded(true);
+
+        if (
+          !debouncedSearch &&
+          !filters.status &&
+          !filters.type &&
+          p === 1 &&
+          filters.per_page === 10
+        ) {
+          setPageCache('transactions', {
+            items: nextItems,
+            pagination: nextPagination,
+          });
+        }
+
+        ensureProductsLoaded();
       } catch (e) {
         if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
         setError(messageFromError(e));
+        setHasLoaded(true);
       } finally {
-        setLoading(false);
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
     },
-    [debouncedSearch, filters.status, filters.type, filters.per_page, page]
+    [
+      debouncedSearch,
+      filters.status,
+      filters.type,
+      filters.per_page,
+      page,
+      ensureProductsLoaded,
+    ]
   );
-
-  useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -2126,8 +2572,25 @@ function TransactionsPage({
   }, [load, page]);
 
   useEffect(() => {
+    const handleRefreshVisible = () => {
+      if (document.visibilityState === 'visible') {
+        load(page);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleRefreshVisible);
+    window.addEventListener('focus', handleRefreshVisible);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleRefreshVisible);
+      window.removeEventListener('focus', handleRefreshVisible);
+    };
+  }, [load, page]);
+
+  useEffect(() => {
     if (!initialRestock?.product_id) return;
 
+    ensureProductsLoaded();
     setForm({
       type: 'IN',
       note: 'Pengajuan restock dari peringatan stok rendah',
@@ -2143,7 +2606,7 @@ function TransactionsPage({
     if (onClearInitialRestock) {
       onClearInitialRestock();
     }
-  }, [initialRestock, onClearInitialRestock]);
+  }, [initialRestock, onClearInitialRestock, ensureProductsLoaded]);
 
   const setDetailRow = (idx, key, val) => {
     setForm((f) => ({
@@ -2225,7 +2688,7 @@ function TransactionsPage({
     }
   };
 
-  const remove = async (id) => {
+  const remove = async (trx) => {
     const confirmed = await confirmDialog({
       title: 'Hapus Draft Transaksi',
       message: 'Apakah Anda yakin ingin menghapus draft transaksi ini?',
@@ -2236,7 +2699,7 @@ function TransactionsPage({
     if (!confirmed) return;
 
     try {
-      await api.delete(`/transactions/${id}`);
+      await api.delete(`/transactions/${trx.id}`);
       setSuccess('Draft berhasil dihapus.');
       showToast('Draft transaksi berhasil dihapus!', 'success');
       await load(page);
@@ -2539,9 +3002,7 @@ function TransactionsPage({
     if (ownerFilter !== 'mine' || !currentUser?.id) {
       return items;
     }
-    return items.filter(
-      (t) => Number(t.user_id ?? t.user?.id) === Number(currentUser.id)
-    );
+    return items.filter((t) => isOwnedByUser(t, currentUser));
   }, [items, ownerFilter, currentUser]);
 
   const totalPreview = useMemo(
@@ -2561,13 +3022,14 @@ function TransactionsPage({
         title="Transactions"
         subtitle={
           canManage
-            ? 'Alur draft, approval penyelesaian (Complete), pembatalan, dan validasi stok.'
+            ? 'Alur draft, approval penyelesaian (Complete), penolakan (Tolak), dan validasi stok.'
             : 'Input transaksi barang masuk/keluar (Draft) dan cetak bukti serah terima barang.'
         }
         action={
           <button
             className="primary"
             onClick={() => {
+              ensureProductsLoaded();
               setForm({
                 type: 'IN',
                 note: '',
@@ -2645,67 +3107,89 @@ function TransactionsPage({
           </select>
         </div>
 
-        {loading ? (
-          <p className="muted-text">Memuat transaksi...</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Kode</th>
-                  <th>Petugas</th>
-                  <th>Tipe</th>
-                  <th>Status</th>
-                  <th>Total</th>
-                  <th>Tanggal</th>
-                  <th>Aksi</th>
-                </tr>
-              </thead>
+        <div
+          className="table-wrap"
+          style={{ opacity: loading && visibleItems.length > 0 ? 0.7 : 1 }}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Kode</th>
+                <th>Petugas</th>
+                <th>Tipe</th>
+                <th>Status</th>
+                <th>Total</th>
+                <th>Tanggal</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
 
-              <tbody>
-                {visibleItems.length === 0 ? (
-                  <tr>
-                    <td colSpan="8">Tidak ada transaksi.</td>
-                  </tr>
-                ) : (
-                  visibleItems.map((t) => (
+            <tbody>
+              {visibleItems.length === 0 ? (
+                <tr>
+                  <td colSpan="8" className="muted-text">
+                    {loading || !hasLoaded
+                      ? 'Sedang memuat data...'
+                      : 'Tidak ada transaksi.'}
+                  </td>
+                </tr>
+              ) : (
+                visibleItems.map((t, idx) => {
+                  const isMine = isOwnedByUser(t, currentUser);
+                  const isOtherUserDraft = canManage && !isMine;
+
+                  return (
                     <tr key={t.id}>
-                      <td className="mono">{t.id}</td>
-                      <td className="mono">{t.transaction_code}</td>
-                      <td>{t.user?.name || '-'}</td>
-                      <td>
+                      <td className="mono col-no">
+                        {((pagination.current_page || page) - 1) *
+                          (pagination.per_page || filters.per_page) +
+                          idx +
+                          1}
+                      </td>
+                      <td className="mono col-primary">
+                        {t.transaction_code}
+                      </td>
+                      <td data-label="Petugas">{t.user?.name || '-'}</td>
+                      <td data-label="Tipe">
                         <span className={`badge ${t.type.toLowerCase()}`}>
                           {t.type}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <span className={`badge ${t.status}`}>{t.status}</span>
                       </td>
-                      <td className="num">{formatRupiah(t.total)}</td>
-                      <td>{formatDate(t.created_at)}</td>
+                      <td className="num" data-label="Total">
+                        {formatRupiah(t.total)}
+                      </td>
+                      <td data-label="Tanggal">{formatDate(t.created_at)}</td>
 
                       <td className="actions">
-                        <button onClick={() => openDetail(t.id)}>Detail</button>
+                        <button onClick={() => openDetail(t.id)}>
+                          Detail
+                        </button>
 
                         {t.status === 'draft' && (
                           <>
-                            <button
-                              onClick={() => {
-                                setForm({
-                                  id: t.id,
-                                  type: t.type,
-                                  note: t.note || '',
-                                  details: (t.details || []).map((d) => ({
-                                    product_id: d.product_id,
-                                    quantity: d.quantity,
-                                  })),
-                                });
-                                setModal('edit');
-                              }}
-                            >
-                              Edit
-                            </button>
+                            {isMine && (
+                              <button
+                                onClick={() => {
+                                  ensureProductsLoaded();
+                                  setForm({
+                                    id: t.id,
+                                    type: t.type,
+                                    note: t.note || '',
+                                    details: (t.details || []).map((d) => ({
+                                      product_id: d.product_id,
+                                      quantity: d.quantity,
+                                    })),
+                                  });
+                                  setModal('edit');
+                                }}
+                              >
+                                Edit
+                              </button>
+                            )}
 
                             {canManage && (
                               <button
@@ -2725,35 +3209,45 @@ function TransactionsPage({
                             )}
 
                             <button
+                              className={
+                                isOtherUserDraft ? 'danger-text' : ''
+                              }
                               onClick={() =>
                                 action(t.id, 'cancel', {
-                                  title: 'Batalkan Transaksi',
-                                  message:
-                                    'Apakah Anda yakin ingin membatalkan transaksi draft ini?',
-                                  confirmText: 'Batalkan',
+                                  title: isOtherUserDraft
+                                    ? 'Tolak Pengajuan Transaksi'
+                                    : 'Batalkan Transaksi',
+                                  message: isOtherUserDraft
+                                    ? `Tolak pengajuan "${t.transaction_code}"? Status akan berubah menjadi Cancelled dan Operator akan menerima notifikasi penolakan.`
+                                    : 'Apakah Anda yakin ingin membatalkan transaksi draft ini?',
+                                  confirmText: isOtherUserDraft
+                                    ? 'Ya, Tolak'
+                                    : 'Batalkan',
                                   variant: 'danger',
                                 })
                               }
                             >
-                              Cancel
+                              {isOtherUserDraft ? 'Tolak' : 'Cancel'}
                             </button>
 
-                            <button
-                              className="danger-text"
-                              onClick={() => remove(t.id)}
-                            >
-                              Hapus
-                            </button>
+                            {isMine && (
+                              <button
+                                className="danger-text"
+                                onClick={() => remove(t)}
+                              >
+                                Hapus
+                              </button>
+                            )}
                           </>
                         )}
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
 
         <Pagination pagination={pagination} onPage={setPage} />
       </section>
@@ -2857,6 +3351,12 @@ function TransactionsPage({
                   (Menunggu persetujuan Complete dari Administrator)
                 </span>
               )}
+              {!canManage && detail.status === 'cancelled' && (
+                <span className="stock-low">
+                  {' '}
+                  (Pengajuan ditolak / dibatalkan)
+                </span>
+              )}
             </p>
             <p>
               <b>Total:</b> {formatRupiah(detail.total)}
@@ -2880,12 +3380,18 @@ function TransactionsPage({
               <tbody>
                 {(detail.details || []).map((d) => (
                   <tr key={d.id}>
-                    <td>
+                    <td className="col-primary">
                       {d.product?.name || `Product #${d.product_id}`}
                     </td>
-                    <td className="num">{d.quantity}</td>
-                    <td className="num">{formatRupiah(d.price)}</td>
-                    <td className="num">{formatRupiah(d.subtotal)}</td>
+                    <td className="num" data-label="Qty">
+                      {d.quantity}
+                    </td>
+                    <td className="num" data-label="Harga">
+                      {formatRupiah(d.price)}
+                    </td>
+                    <td className="num" data-label="Subtotal">
+                      {formatRupiah(d.subtotal)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -3651,14 +4157,14 @@ function ReportPage() {
           )}
 
           <button className="primary" onClick={load} disabled={loading}>
-            {loading ? 'Memuat...' : 'Tampilkan Laporan'}
+            {loading ? 'Sedang memuat...' : 'Tampilkan Laporan'}
           </button>
         </div>
       </section>
 
       {loading ? (
         <section className="card">
-          <p className="muted-text">Memuat preview laporan...</p>
+          <p className="muted-text">Sedang memuat preview laporan...</p>
         </section>
       ) : report ? (
         <section className="report-preview" id="report-print-area">
@@ -3777,7 +4283,7 @@ function ReportPage() {
                 <table>
                   <thead>
                     <tr>
-                      <th>ID</th>
+                      <th>No</th>
                       <th>Kode</th>
                       <th>User</th>
                       <th>Tipe</th>
@@ -3788,27 +4294,33 @@ function ReportPage() {
                   </thead>
 
                   <tbody>
-                    {transactions.map((transaction) => (
+                    {transactions.map((transaction, idx) => (
                       <tr key={transaction.id}>
-                        <td className="mono">{transaction.id}</td>
-                        <td className="mono">{transaction.transaction_code}</td>
-                        <td>{transaction.user?.name || '-'}</td>
-                        <td>
+                        <td className="mono col-no">{idx + 1}</td>
+                        <td className="mono col-primary">
+                          {transaction.transaction_code}
+                        </td>
+                        <td data-label="User">
+                          {transaction.user?.name || '-'}
+                        </td>
+                        <td data-label="Tipe">
                           <span
                             className={`badge ${transaction.type?.toLowerCase()}`}
                           >
                             {transaction.type}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Status">
                           <span className={`badge ${transaction.status}`}>
                             {transaction.status}
                           </span>
                         </td>
-                        <td className="num">
+                        <td className="num" data-label="Total">
                           {formatRupiah(transaction.total)}
                         </td>
-                        <td>{formatDate(transaction.created_at)}</td>
+                        <td data-label="Tanggal">
+                          {formatDate(transaction.created_at)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -3839,21 +4351,23 @@ function ReportPage() {
                         {transactions.flatMap((transaction) =>
                           (transaction.details || []).map((detail) => (
                             <tr key={`${transaction.id}-${detail.id}`}>
-                              <td className="mono">
+                              <td className="mono col-primary">
                                 {transaction.transaction_code}
                               </td>
-                              <td>
+                              <td data-label="Product">
                                 {detail.product?.name ||
                                   `Product #${detail.product_id}`}
                               </td>
-                              <td className="mono">
+                              <td className="mono" data-label="SKU">
                                 {detail.product?.sku || '-'}
                               </td>
-                              <td className="num">{detail.quantity}</td>
-                              <td className="num">
+                              <td className="num" data-label="Qty">
+                                {detail.quantity}
+                              </td>
+                              <td className="num" data-label="Harga">
                                 {formatRupiah(detail.price)}
                               </td>
-                              <td className="num">
+                              <td className="num" data-label="Subtotal">
                                 {formatRupiah(detail.subtotal)}
                               </td>
                             </tr>
@@ -3885,6 +4399,322 @@ function ReportPage() {
 
 /*
 |--------------------------------------------------------------------------
+| USERS & RESET PASSWORD PAGE (ADMINISTRATOR ONLY)
+|--------------------------------------------------------------------------
+*/
+
+function UsersPage({ currentUser, onRefreshNotifications }) {
+  const [users, setUsers] = useState([]);
+  const [search, setSearch] = useState('');
+  const [onlyRequests, setOnlyRequests] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [processingId, setProcessingId] = useState(null);
+  const [error, setError] = useState('');
+  const [resetResult, setResetResult] = useState(null);
+
+  const load = useCallback(async (signal) => {
+    setLoading(true);
+    setError('');
+    try {
+      const r = await api.get('/users', { signal });
+      setUsers(unwrap(r) || []);
+    } catch (e) {
+      if (e?.name === 'CanceledError' || e?.code === 'ERR_CANCELED') return;
+      setError(messageFromError(e));
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const handleResetPassword = async (target) => {
+    const confirmed = await confirmDialog({
+      title: 'Reset Password Akun',
+      message: `Buat password sementara baru untuk "${target.name}" (${target.email})? Sesi login lama akun ini akan otomatis diputus.`,
+      confirmText: 'Ya, Reset Password',
+      variant: 'danger',
+    });
+
+    if (!confirmed) return;
+
+    setProcessingId(target.id);
+    setError('');
+
+    try {
+      const r = await api.post(`/users/${target.id}/reset-password`);
+      const tempPass = r.data?.temporary_password;
+
+      setResetResult({
+        name: target.name,
+        email: target.email,
+        temporaryPassword: tempPass,
+      });
+
+      showToast(`Password ${target.name} berhasil di-reset.`, 'success');
+      await load();
+      onRefreshNotifications?.();
+    } catch (e) {
+      const msg = messageFromError(e);
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const handleDismiss = async (target) => {
+    setProcessingId(target.id);
+    setError('');
+
+    try {
+      await api.post(`/users/${target.id}/dismiss-reset`);
+      showToast('Permintaan reset dihapus.', 'success');
+      await load();
+      onRefreshNotifications?.();
+    } catch (e) {
+      const msg = messageFromError(e);
+      setError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
+  const copyTempPassword = async (text) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Password sementara disalin ke clipboard!', 'success');
+    } catch {
+      showToast('Gagal menyalin otomatis. Silakan salin manual.', 'error');
+    }
+  };
+
+  const pendingCount = useMemo(
+    () => users.filter((u) => Boolean(u.reset_requested_at)).length,
+    [users]
+  );
+
+  const filteredUsers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return users.filter((u) => {
+      if (onlyRequests && !u.reset_requested_at) return false;
+      if (!q) return true;
+      return (
+        u.name?.toLowerCase().includes(q) ||
+        u.email?.toLowerCase().includes(q) ||
+        u.role?.toLowerCase().includes(q)
+      );
+    });
+  }, [users, search, onlyRequests]);
+
+  return (
+    <>
+      <PageTitle
+        title="Users & Reset Password"
+        subtitle="Kelola akun pengguna dan setujui permintaan reset password dari Operator."
+        action={
+          <button onClick={() => load()} disabled={loading}>
+            <Icon name="refresh" size={14} />
+            <span>{loading ? 'Memuat...' : 'Refresh'}</span>
+          </button>
+        }
+      />
+
+      {error && <Alert>{error}</Alert>}
+
+      {pendingCount > 0 && (
+        <Alert>
+          Terdapat <strong>{pendingCount} permintaan reset password</strong>{' '}
+          yang menunggu tindakan Administrator.
+        </Alert>
+      )}
+
+      <section className="card">
+        <div className="toolbar">
+          <input
+            className="search"
+            placeholder="Cari nama atau email..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+
+          <select
+            value={onlyRequests ? 'pending' : 'all'}
+            onChange={(e) => setOnlyRequests(e.target.value === 'pending')}
+          >
+            <option value="all">Semua Akun ({users.length})</option>
+            <option value="pending">
+              Permintaan Reset ({pendingCount})
+            </option>
+          </select>
+        </div>
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Nama</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status Reset</th>
+                <th>Catatan</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan="7" className="muted-text">
+                    {loading
+                      ? 'Sedang memuat data akun...'
+                      : 'Tidak ada data pengguna.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredUsers.map((u, idx) => {
+                  const isSelf = Number(u.id) === Number(currentUser?.id);
+                  const hasRequest = Boolean(u.reset_requested_at);
+
+                  return (
+                    <tr key={u.id}>
+                      <td className="mono col-no">{idx + 1}</td>
+                      <td className="col-primary">
+                        {u.name} {isSelf ? '(Anda)' : ''}
+                      </td>
+                      <td data-label="Email">{u.email}</td>
+                      <td data-label="Role">
+                        <span
+                          className={`badge ${
+                            u.role === 'administrator' ? 'in' : 'draft'
+                          }`}
+                        >
+                          {u.role}
+                        </span>
+                      </td>
+                      <td data-label="Status Reset">
+                        {hasRequest ? (
+                          <span className="stock-low">
+                            Minta Reset ({formatDate(u.reset_requested_at)})
+                          </span>
+                        ) : u.must_change_password ? (
+                          <span className="muted-text">
+                            Pakai Password Sementara
+                          </span>
+                        ) : (
+                          <span className="muted-text">Normal</span>
+                        )}
+                      </td>
+                      <td data-label="Catatan">
+                        {u.reset_request_note || '-'}
+                      </td>
+                      <td className="actions">
+                        {!isSelf ? (
+                          <>
+                            <button
+                              className={hasRequest ? 'primary' : ''}
+                              disabled={processingId === u.id}
+                              onClick={() => handleResetPassword(u)}
+                            >
+                              {processingId === u.id
+                                ? 'Memproses...'
+                                : 'Reset Password'}
+                            </button>
+
+                            {hasRequest && (
+                              <button
+                                className="danger-text"
+                                disabled={processingId === u.id}
+                                onClick={() => handleDismiss(u)}
+                              >
+                                Abaikan
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <span className="muted-text">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {resetResult && (
+        <Modal
+          title="Password Sementara Berhasil Dibuat"
+          onClose={() => setResetResult(null)}
+        >
+          <p style={{ marginBottom: 10 }}>
+            Berikan password sementara berikut kepada{' '}
+            <strong>{resetResult.name}</strong> ({resetResult.email}):
+          </p>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '12px 14px',
+              borderRadius: 8,
+              border: '1px solid var(--border-color, #cbd5e1)',
+              background: 'rgba(148, 163, 184, 0.08)',
+              marginBottom: 12,
+            }}
+          >
+            <code
+              style={{
+                fontSize: 16,
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+              }}
+            >
+              {resetResult.temporaryPassword}
+            </code>
+
+            <button
+              type="button"
+              className="primary"
+              onClick={() => copyTempPassword(resetResult.temporaryPassword)}
+            >
+              Salin Password
+            </button>
+          </div>
+
+          <p className="hint">
+            Ingatkan pengguna untuk segera mengganti password setelah berhasil
+            masuk melalui menu <strong>Account &amp; Profile</strong>.
+          </p>
+
+          <div className="form-actions" style={{ marginTop: 14 }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setResetResult(null)}
+            >
+              Selesai
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/*
+|--------------------------------------------------------------------------
 | APP
 |--------------------------------------------------------------------------
 */
@@ -3903,16 +4733,26 @@ function App() {
   const [confirmState, setConfirmState] = useState(null);
   const [restockItem, setRestockItem] = useState(null);
   const [trxPresetStatus, setTrxPresetStatus] = useState('');
+  const [trxPresetOwner, setTrxPresetOwner] = useState('');
 
   const [notifications, setNotifications] = useState({
     draftTransactions: 0,
+    rejectedTransactions: [],
+    passwordResetUsers: [],
     lowStock: 0,
     outOfStock: 0,
     lowStockThreshold: 5,
     lowStockNames: [],
   });
 
+  const viewRef = useRef(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
   const prevDraftCountRef = useRef(null);
+  const prevRejectedIdsRef = useRef(null);
+  const prevResetUserIdsRef = useRef(null);
 
   const handleUserUpdate = useCallback((nextUser) => {
     setUser(nextUser);
@@ -3946,14 +4786,35 @@ function App() {
   const refreshNotifications = useCallback(async () => {
     if (!token || !user) return;
 
-    const [trxRes, dashRes] = await Promise.allSettled([
+    const isAdmin = user.role === 'administrator';
+    const shouldFetchDashboard = viewRef.current !== 'dashboard';
+
+    const requests = [
       api.get('/transactions', {
         params: { status: 'draft', per_page: 1 },
       }),
-      api.get('/dashboard', {
-        params: { period: '7days' },
-      }),
-    ]);
+      shouldFetchDashboard
+        ? api.get('/dashboard', {
+            params: { period: '7days' },
+          })
+        : Promise.resolve(null),
+    ];
+
+    if (isAdmin) {
+      requests.push(
+        api.get('/users', {
+          params: { only_requests: 1 },
+        })
+      );
+    } else {
+      requests.push(
+        api.get('/transactions', {
+          params: { status: 'cancelled', per_page: 50 },
+        })
+      );
+    }
+
+    const [trxRes, dashRes, thirdRes] = await Promise.allSettled(requests);
 
     let nextDraftCount = 0;
 
@@ -3971,8 +4832,12 @@ function App() {
     let nextOutOfStock = 0;
     let nextThreshold = 5;
     let nextLowNames = [];
+    const hasDashData =
+      shouldFetchDashboard &&
+      dashRes.status === 'fulfilled' &&
+      dashRes.value !== null;
 
-    if (dashRes.status === 'fulfilled') {
+    if (hasDashData) {
       const dash = unwrap(dashRes.value);
       nextLowStock = Number(dash?.low_stock_count || 0);
       nextOutOfStock = Number(dash?.out_of_stock_count || 0);
@@ -3983,7 +4848,7 @@ function App() {
     }
 
     if (
-      user.role === 'administrator' &&
+      isAdmin &&
       prevDraftCountRef.current !== null &&
       nextDraftCount > prevDraftCountRef.current
     ) {
@@ -3996,30 +4861,109 @@ function App() {
 
     prevDraftCountRef.current = nextDraftCount;
 
+    let nextResetUsers = [];
+    let nextRejectedList = [];
+
+    if (isAdmin) {
+      nextResetUsers =
+        thirdRes?.status === 'fulfilled' ? unwrap(thirdRes.value) || [] : [];
+
+      const currentResetIds = nextResetUsers.map((u) => String(u.id));
+      if (
+        prevResetUserIdsRef.current !== null &&
+        currentResetIds.some((id) => !prevResetUserIdsRef.current.includes(id))
+      ) {
+        showToast(
+          'Ada permintaan reset password baru dari Operator!',
+          'error'
+        );
+      }
+      prevResetUserIdsRef.current = currentResetIds;
+    } else {
+      const seenIds = readJsonStorage(
+        `seen_rejected_trx_${user.id}`,
+        []
+      ).map(String);
+
+      nextRejectedList =
+        thirdRes?.status === 'fulfilled'
+          ? (unwrap(thirdRes.value) || [])
+              .filter(
+                (t) =>
+                  isOwnedByUser(t, user) && !seenIds.includes(String(t.id))
+              )
+              .map((t) => ({
+                id: String(t.id),
+                code: t.transaction_code || `#${t.id}`,
+              }))
+          : [];
+
+      const currentIds = nextRejectedList.map((item) => item.id);
+
+      if (prevRejectedIdsRef.current === null) {
+        if (nextRejectedList.length > 0) {
+          showToast(
+            `Ada ${nextRejectedList.length} pengajuan transaksi Anda yang ditolak Administrator!`,
+            'error'
+          );
+        }
+      } else {
+        const newlyAdded = nextRejectedList.filter(
+          (item) => !prevRejectedIdsRef.current.includes(item.id)
+        );
+        if (newlyAdded.length > 0) {
+          showToast(
+            `Pengajuan transaksi ${newlyAdded.map((x) => x.code).join(', ')} ditolak oleh Administrator!`,
+            'error'
+          );
+        }
+      }
+
+      prevRejectedIdsRef.current = currentIds;
+    }
+
     setNotifications((prev) => ({
       draftTransactions:
         trxRes.status === 'fulfilled'
           ? nextDraftCount
           : prev.draftTransactions,
-      lowStock: dashRes.status === 'fulfilled' ? nextLowStock : prev.lowStock,
-      outOfStock:
-        dashRes.status === 'fulfilled' ? nextOutOfStock : prev.outOfStock,
-      lowStockThreshold:
-        dashRes.status === 'fulfilled'
-          ? nextThreshold
-          : prev.lowStockThreshold,
-      lowStockNames:
-        dashRes.status === 'fulfilled' ? nextLowNames : prev.lowStockNames,
+      rejectedTransactions: !isAdmin
+        ? nextRejectedList
+        : prev.rejectedTransactions,
+      passwordResetUsers: isAdmin
+        ? thirdRes?.status === 'fulfilled'
+          ? nextResetUsers
+          : prev.passwordResetUsers
+        : [],
+      lowStock: hasDashData ? nextLowStock : prev.lowStock,
+      outOfStock: hasDashData ? nextOutOfStock : prev.outOfStock,
+      lowStockThreshold: hasDashData ? nextThreshold : prev.lowStockThreshold,
+      lowStockNames: hasDashData ? nextLowNames : prev.lowStockNames,
     }));
   }, [token, user]);
 
   useEffect(() => {
     if (!token || !user) {
       prevDraftCountRef.current = null;
+      prevRejectedIdsRef.current = null;
+      prevResetUserIdsRef.current = null;
       return undefined;
     }
 
-    refreshNotifications();
+    const initialTimer = window.setTimeout(() => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications();
+      }
+    }, 2000);
+
+    const handleImmediateRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        refreshNotifications();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleImmediateRefresh);
+    window.addEventListener('focus', handleImmediateRefresh);
 
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
@@ -4027,7 +4971,12 @@ function App() {
       }
     }, 30000);
 
-    return () => clearInterval(interval);
+    return () => {
+      window.clearTimeout(initialTimer);
+      document.removeEventListener('visibilitychange', handleImmediateRefresh);
+      window.removeEventListener('focus', handleImmediateRefresh);
+      clearInterval(interval);
+    };
   }, [token, user, refreshNotifications]);
 
   useEffect(() => {
@@ -4142,27 +5091,37 @@ function App() {
     }
 
     let ignore = false;
-    setBooting(!readStoredUser());
+    const cachedUser = readStoredUser();
+    setBooting(!cachedUser);
     setAuthError('');
 
-    api
-      .get('/profile')
-      .then((r) => {
-        if (ignore) return;
-        handleUserUpdate(r.data.user);
-        setBooting(false);
-      })
-      .catch((e) => {
-        if (ignore) return;
-        localStorage.removeItem('token');
-        handleUserUpdate(null);
-        setToken(null);
-        setBooting(false);
-        setAuthError(messageFromError(e));
-      });
+    const syncProfile = () => {
+      api
+        .get('/profile')
+        .then((r) => {
+          if (ignore) return;
+          handleUserUpdate(r.data.user);
+          setBooting(false);
+        })
+        .catch((e) => {
+          if (ignore) return;
+          localStorage.removeItem('token');
+          clearPageCache();
+          handleUserUpdate(null);
+          setToken(null);
+          setBooting(false);
+          setAuthError(messageFromError(e));
+        });
+    };
+
+    const timer = cachedUser ? window.setTimeout(syncProfile, 4000) : null;
+    if (!cachedUser) {
+      syncProfile();
+    }
 
     return () => {
       ignore = true;
+      if (timer) window.clearTimeout(timer);
     };
   }, [token, handleUserUpdate]);
 
@@ -4173,13 +5132,19 @@ function App() {
       // abaikan error server saat logout
     } finally {
       localStorage.removeItem('token');
+      clearPageCache();
       handleUserUpdate(null);
       setToken(null);
       setView('dashboard');
       setViewHistory([]);
       setRestockItem(null);
+      prevDraftCountRef.current = null;
+      prevRejectedIdsRef.current = null;
+      prevResetUserIdsRef.current = null;
       setNotifications({
         draftTransactions: 0,
+        rejectedTransactions: [],
+        passwordResetUsers: [],
         lowStock: 0,
         outOfStock: 0,
         lowStockThreshold: 5,
@@ -4192,6 +5157,39 @@ function App() {
 
   const notificationItems = useMemo(() => {
     const list = [];
+
+    if (admin && notifications.passwordResetUsers?.length > 0) {
+      const names = notifications.passwordResetUsers
+        .slice(0, 3)
+        .map((u) => u.name)
+        .join(', ');
+
+      list.push({
+        id: 'password-reset-requests',
+        targetView: 'users',
+        title: 'Permintaan Reset Password',
+        description: `${notifications.passwordResetUsers.length} akun meminta reset password (${names}).`,
+        count: notifications.passwordResetUsers.length,
+      });
+    }
+
+    if (!admin && notifications.rejectedTransactions?.length > 0) {
+      const codes = notifications.rejectedTransactions
+        .slice(0, 3)
+        .map((x) => x.code)
+        .join(', ');
+
+      list.push({
+        id: 'rejected-trx',
+        targetView: 'transactions',
+        presetStatus: 'cancelled',
+        presetOwner: 'mine',
+        acknowledgeRejected: true,
+        title: 'Pengajuan Transaksi Ditolak',
+        description: `${notifications.rejectedTransactions.length} pengajuan transaksi Anda ditolak Administrator (${codes}).`,
+        count: notifications.rejectedTransactions.length,
+      });
+    }
 
     if (notifications.draftTransactions > 0) {
       list.push({
@@ -4239,8 +5237,29 @@ function App() {
   }, [notifications, admin]);
 
   const handleNotificationSelect = (item) => {
-    if (item.presetStatus) {
+    if (item.acknowledgeRejected && user?.id) {
+      const seenKey = `seen_rejected_trx_${user.id}`;
+      const existingSeen = readJsonStorage(seenKey, []).map(String);
+      const currentIds = (notifications.rejectedTransactions || []).map((x) =>
+        String(x.id)
+      );
+
+      writeJsonStorage(
+        seenKey,
+        Array.from(new Set([...existingSeen, ...currentIds]))
+      );
+
+      setNotifications((prev) => ({
+        ...prev,
+        rejectedTransactions: [],
+      }));
+    }
+
+    if (item.presetStatus !== undefined) {
       setTrxPresetStatus(item.presetStatus);
+    }
+    if (item.presetOwner) {
+      setTrxPresetOwner(item.presetOwner);
     }
     if (item.targetView === view) {
       scrollToTop();
@@ -4250,7 +5269,12 @@ function App() {
   };
 
   if (!token) {
-    return <LoginPage onSuccess={setToken} />;
+    return (
+      <>
+        <style>{MOBILE_TABLE_STYLES}</style>
+        <LoginPage onSuccess={setToken} />
+      </>
+    );
   }
 
   if (booting) {
@@ -4258,7 +5282,12 @@ function App() {
   }
 
   if (authError) {
-    return <LoginPage onSuccess={setToken} />;
+    return (
+      <>
+        <style>{MOBILE_TABLE_STYLES}</style>
+        <LoginPage onSuccess={setToken} />
+      </>
+    );
   }
 
   const nav = [
@@ -4320,8 +5349,22 @@ function App() {
       label: 'Transactions',
       icon: 'transactions',
       section: 'OPERATIONS',
-      badge: notifications.draftTransactions,
+      badge: admin
+        ? notifications.draftTransactions
+        : notifications.rejectedTransactions?.length ||
+          notifications.draftTransactions,
     },
+    ...(admin
+      ? [
+          {
+            id: 'users',
+            label: 'Users & Reset',
+            icon: 'profile',
+            section: 'SYSTEM',
+            badge: notifications.passwordResetUsers?.length || 0,
+          },
+        ]
+      : []),
     {
       id: 'profile',
       label: 'Account & Profile',
@@ -4355,7 +5398,7 @@ function App() {
     admin &&
     ['categories', 'suppliers', 'warehouses'].includes(view)
   ) {
-    content = <MasterPage type={view} canManage={admin} />;
+    content = <MasterPage key={view} type={view} canManage={admin} />;
   } else if (admin && view === 'stock') {
     content = (
       <StockPage
@@ -4374,6 +5417,15 @@ function App() {
         onClearInitialRestock={() => setRestockItem(null)}
         initialStatusFilter={trxPresetStatus}
         onClearInitialStatusFilter={() => setTrxPresetStatus('')}
+        initialOwnerFilter={trxPresetOwner}
+        onClearInitialOwnerFilter={() => setTrxPresetOwner('')}
+        onRefreshNotifications={refreshNotifications}
+      />
+    );
+  } else if (admin && view === 'users') {
+    content = (
+      <UsersPage
+        currentUser={user}
         onRefreshNotifications={refreshNotifications}
       />
     );
@@ -4390,6 +5442,8 @@ function App() {
 
   return (
     <>
+      <style>{MOBILE_TABLE_STYLES}</style>
+
       <AppShell
         user={user}
         view={view}

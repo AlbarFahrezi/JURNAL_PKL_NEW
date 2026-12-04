@@ -17,6 +17,9 @@ class User extends Authenticatable
         'password',
         'role',
         'avatar',
+        'reset_requested_at',
+        'reset_request_note',
+        'must_change_password',
     ];
 
     protected $hidden = [
@@ -32,6 +35,8 @@ class User extends Authenticatable
     {
         return [
             'password' => 'hashed',
+            'reset_requested_at' => 'datetime',
+            'must_change_password' => 'boolean',
         ];
     }
 

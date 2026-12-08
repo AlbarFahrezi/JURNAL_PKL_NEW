@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { FaceDetector, FilesetResolver } from '@mediapipe/tasks-vision';
 import api from './services/api';
 import LoginPage from './LoginPage';
 import AppShell from './AppShell';
@@ -2791,7 +2792,7 @@ function TransactionsPage({
               size: A4 portrait;
               margin: 14mm 15mm;
             }
-            * {
+- {
               box-sizing: border-box;
             }
             body {
@@ -3830,7 +3831,7 @@ function ReportPage() {
               size: A4 portrait;
               margin: 14mm 15mm;
             }
-            * {
+- {
               box-sizing: border-box;
             }
             body {
@@ -4555,13 +4556,14 @@ function ForceResetCameraModal({ target, onClose, onSuccess }) {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const faceDetectorRef = useRef(null);
-  const analyzeCanvasRef = useRef(null);
+  const lastVideoTimeRef = useRef(-1);
 
+  const [modelReady, setModelReady] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [cameraReady, setCameraReady] = useState(false);
   const [faceStatus, setFaceStatus] = useState({
     detected: false,
-    message: 'Memindai wajah di kamera...',
+    message: 'Memuat sistem AI deteksi wajah...',
   });
   const [photoBlob, setPhotoBlob] = useState(null);
   const [photoPreview, setPhotoPreview] = useState('');
@@ -4569,8 +4571,59 @@ function ForceResetCameraModal({ target, onClose, onSuccess }) {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
-  // Deteksi wajah hybrid: Browser Native FaceDetector + Validasi Biometrik Oval & Kontur Canvas
-  const evaluateFaceInFrame = useCallback(async (video) => {
+  // 1. Inisialisasi Model AI MediaPipe FaceDetector
+  useEffect(() => {
+    let active = true;
+
+    const initFaceDetector = async () => {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm'
+        );
+
+        const detector = await FaceDetector.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
+          },
+          runningMode: 'VIDEO',
+          minDetectionConfidence: 0.75,
+        });
+
+        if (!active) {
+          detector.close();
+          return;
+        }
+
+        faceDetectorRef.current = detector;
+        setModelReady(true);
+        setFaceStatus({
+          detected: false,
+          message: 'Memindai wajah di kamera...',
+        });
+      } catch (err) {
+        if (active) {
+          setCameraError(
+            'Gagal memuat model deteksi wajah. Pastikan koneksi internet aktif: ' +
+              (err?.message || '')
+          );
+        }
+      }
+    };
+
+    initFaceDetector();
+
+    return () => {
+      active = false;
+      if (faceDetectorRef.current) {
+        faceDetectorRef.current.close();
+        faceDetectorRef.current = null;
+      }
+    };
+  }, []);
+
+  // 2. Evaluasi Biometrik Wajah & Posisi di Dalam Oval
+  const evaluateFaceInFrame = useCallback((video) => {
     if (
       !video ||
       video.readyState < 2 ||
@@ -4583,180 +4636,93 @@ function ForceResetCameraModal({ target, onClose, onSuccess }) {
       };
     }
 
-    // 1. Gunakan FaceDetector bawaan browser (Chromium/Edge) jika tersedia
-    if ('FaceDetector' in window) {
-      try {
-        if (!faceDetectorRef.current) {
-          faceDetectorRef.current = new window.FaceDetector({
-            fastMode: true,
-            maxDetectedFaces: 2,
-          });
-        }
-        const faces = await faceDetectorRef.current.detect(video);
-        const minFaceWidth = video.videoWidth * 0.16;
-        const minFaceHeight = video.videoHeight * 0.16;
+    const detector = faceDetectorRef.current;
+    if (!detector) {
+      return {
+        detected: false,
+        message: 'Memuat model AI deteksi wajah...',
+      };
+    }
 
-        const validFaces = (faces || []).filter(
-          (f) =>
-            f?.boundingBox &&
-            f.boundingBox.width >= minFaceWidth &&
-            f.boundingBox.height >= minFaceHeight
-        );
+    const now = performance.now();
+    if (now <= lastVideoTimeRef.current) {
+      return null;
+    }
+    lastVideoTimeRef.current = now;
 
-        if (validFaces.length > 0) {
-          return {
-            detected: true,
-            message: 'Wajah terdeteksi • Siap ambil foto',
-          };
-        }
+    const result = detector.detectForVideo(video, now);
+    const detections = result?.detections || [];
 
+    // Filter deteksi yang memiliki confidence tinggi (>= 75%)
+    const validFaces = detections.filter(
+      (d) => (d.categories?.[0]?.score ?? 0) >= 0.75 && d.boundingBox
+    );
+
+    if (validFaces.length === 0) {
+      return {
+        detected: false,
+        message:
+          'Wajah tidak terdeteksi! Posisikan wajah asli Anda (bukan tangan/objek) di bingkai.',
+      };
+    }
+
+    if (validFaces.length > 1) {
+      return {
+        detected: false,
+        message:
+          'Terdeteksi lebih dari 1 wajah! Pastikan hanya Anda sendiri di depan kamera.',
+      };
+    }
+
+    const face = validFaces[0];
+    const box = face.boundingBox;
+    const vw = video.videoWidth;
+    const vh = video.videoHeight;
+
+    // Validasi ukuran wajah (tidak terlalu jauh)
+    const widthRatio = box.width / vw;
+    const heightRatio = box.height / vh;
+    if (widthRatio < 0.16 || heightRatio < 0.20) {
+      return {
+        detected: false,
+        message: 'Wajah terlalu jauh. Dekatkan wajah Anda ke dalam bingkai oval.',
+      };
+    }
+
+    // Validasi titik tengah wajah harus berada tepat di dalam bingkai oval tengah
+    const faceCenterX = (box.originX + box.width / 2) / vw;
+    const faceCenterY = (box.originY + box.height / 2) / vh;
+
+    const ovalCenterX = 0.5;
+    const ovalCenterY = 0.5;
+    const ovalRadiusX = 0.19;
+    const ovalRadiusY = 0.30;
+
+    const normDist =
+      Math.pow((faceCenterX - ovalCenterX) / ovalRadiusX, 2) +
+      Math.pow((faceCenterY - ovalCenterY) / ovalRadiusY, 2);
+
+    if (normDist > 1.0) {
+      return {
+        detected: false,
+        message: 'Posisikan wajah tepat di tengah bingkai oval hijau.',
+      };
+    }
+
+    // Validasi keypoints (mata & hidung harus ikut masuk ke area bingkai)
+    const keypoints = face.keypoints || [];
+    if (keypoints.length >= 3) {
+      const corePoints = keypoints.slice(0, 3); // mata kanan, mata kiri, hidung
+      const allInside = corePoints.every(
+        (pt) => pt.x >= 0.22 && pt.x <= 0.78 && pt.y >= 0.12 && pt.y <= 0.88
+      );
+      if (!allInside) {
         return {
           detected: false,
           message:
-            'Wajah tidak terdeteksi! Arahkan wajah Anda ke kamera (bukan tembok/objek kosong).',
+            'Pastikan seluruh bagian mata dan hidung terlihat jelas di bingkai.',
         };
-      } catch {
-        // Jika FaceDetector gagal di platform tertentu, lanjut ke analisis canvas di bawah
-        faceDetectorRef.current = null;
       }
-    }
-
-    // 2. Fallback universal untuk semua browser: Analisis zona oval wajah (YCbCr skin-tone + kontras fitur wajah)
-    if (!analyzeCanvasRef.current) {
-      analyzeCanvasRef.current = document.createElement('canvas');
-      analyzeCanvasRef.current.width = 160;
-      analyzeCanvasRef.current.height = 120;
-    }
-
-    const canvas = analyzeCanvasRef.current;
-    const width = canvas.width;
-    const height = canvas.height;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) {
-      return { detected: false, message: 'Gagal memproses frame kamera.' };
-    }
-
-    ctx.drawImage(video, 0, 0, width, height);
-    const { data } = ctx.getImageData(0, 0, width, height);
-
-    const cx = width * 0.5;
-    const cy = height * 0.48;
-    const rx = width * 0.22;
-    const ry = height * 0.36;
-
-    let centerPixels = 0;
-    let centerSkinPixels = 0;
-    let centerLumaSum = 0;
-    let centerLumaSqSum = 0;
-    let centerEdgeSum = 0;
-
-    let outerPixels = 0;
-    let outerSkinPixels = 0;
-
-    for (let y = 1; y < height - 1; y += 1) {
-      for (let x = 1; x < width - 1; x += 1) {
-        const idx = (y * width + x) * 4;
-        const r = data[idx];
-        const g = data[idx + 1];
-        const b = data[idx + 2];
-
-        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
-        const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
-
-        const isSkin =
-          r > 55 &&
-          g > 35 &&
-          b > 18 &&
-          r > g &&
-          r > b &&
-          r - Math.min(g, b) > 12 &&
-          cb >= 74 &&
-          cb <= 132 &&
-          cr >= 130 &&
-          cr <= 178;
-
-        const normDist =
-          ((x - cx) * (x - cx)) / (rx * rx) +
-          ((y - cy) * (y - cy)) / (ry * ry);
-
-        if (normDist <= 1) {
-          centerPixels += 1;
-          if (isSkin) centerSkinPixels += 1;
-          centerLumaSum += luma;
-          centerLumaSqSum += luma * luma;
-
-          // Gradien kontras fitur wajah (mata, alis, hidung, mulut)
-          const rightIdx = idx + 4;
-          const downIdx = idx + width * 4;
-          const rightLuma =
-            0.299 * data[rightIdx] +
-            0.587 * data[rightIdx + 1] +
-            0.114 * data[rightIdx + 2];
-          const downLuma =
-            0.299 * data[downIdx] +
-            0.587 * data[downIdx + 1] +
-            0.114 * data[downIdx + 2];
-
-          centerEdgeSum +=
-            Math.abs(luma - rightLuma) + Math.abs(luma - downLuma);
-        } else {
-          outerPixels += 1;
-          if (isSkin) outerSkinPixels += 1;
-        }
-      }
-    }
-
-    if (centerPixels === 0) {
-      return { detected: false, message: 'Memindai area wajah...' };
-    }
-
-    const meanLuma = centerLumaSum / centerPixels;
-    if (meanLuma < 36) {
-      return {
-        detected: false,
-        message: 'Kamera terlalu gelap. Pastikan wajah mendapat cahaya cukup.',
-      };
-    }
-
-    if (meanLuma > 242) {
-      return {
-        detected: false,
-        message: 'Terlalu silau / bidang putih polos terdeteksi.',
-      };
-    }
-
-    const skinRatio = centerSkinPixels / centerPixels;
-    const outerSkinRatio = outerPixels > 0 ? outerSkinPixels / outerPixels : 0;
-    const variance = Math.max(
-      0,
-      centerLumaSqSum / centerPixels - meanLuma * meanLuma
-    );
-    const stdDev = Math.sqrt(variance);
-    const avgEdge = centerEdgeSum / centerPixels;
-
-    if (skinRatio < 0.15) {
-      return {
-        detected: false,
-        message:
-          'Wajah tidak terdeteksi! Posisikan wajah Anda di dalam bingkai oval.',
-      };
-    }
-
-    if (stdDev < 13.5 || avgEdge < 4.2) {
-      return {
-        detected: false,
-        message:
-          'Bidang terlalu datar (terdeteksi seperti tembok/permukaan polos).',
-      };
-    }
-
-    if (skinRatio > 0.78 && outerSkinRatio > 0.74 && stdDev < 24) {
-      return {
-        detected: false,
-        message:
-          'Latar belakang terlalu seragam. Arahkan kamera langsung ke wajah Anda.',
-      };
     }
 
     return {
@@ -4825,28 +4791,28 @@ function ForceResetCameraModal({ target, onClose, onSuccess }) {
     return () => stopCamera();
   }, [startCamera, stopCamera]);
 
-  // Loop deteksi wajah otomatis selama preview kamera aktif
+  // Loop deteksi wajah otomatis selama preview kamera & model AI aktif
   useEffect(() => {
-    if (!cameraReady || photoPreview) return undefined;
+    if (!cameraReady || !modelReady || photoPreview) return undefined;
 
     let cancelled = false;
 
-    const runDetection = async () => {
+    const runDetection = () => {
       if (cancelled || !videoRef.current) return;
-      const result = await evaluateFaceInFrame(videoRef.current);
-      if (!cancelled) {
+      const result = evaluateFaceInFrame(videoRef.current);
+      if (!cancelled && result) {
         setFaceStatus(result);
       }
     };
 
     runDetection();
-    const intervalId = window.setInterval(runDetection, 450);
+    const intervalId = window.setInterval(runDetection, 350);
 
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [cameraReady, photoPreview, evaluateFaceInFrame]);
+  }, [cameraReady, modelReady, photoPreview, evaluateFaceInFrame]);
 
   useEffect(() => {
     return () => {
@@ -4856,19 +4822,23 @@ function ForceResetCameraModal({ target, onClose, onSuccess }) {
     };
   }, [photoPreview]);
 
-  const handleCapture = async () => {
+  const handleCapture = () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) return;
 
     // Verifikasi ulang tepat pada saat tombol ditekan agar tidak bisa diakali
-    const finalCheck = await evaluateFaceInFrame(video);
-    setFaceStatus(finalCheck);
-
-    if (!finalCheck.detected) {
-      setSubmitError(
-        finalCheck.message ||
-          'Wajah tidak terdeteksi! Arahkan wajah ke dalam bingkai kamera sebelum mengambil foto.'
-      );
+    const finalCheck = evaluateFaceInFrame(video);
+    if (finalCheck) {
+      setFaceStatus(finalCheck);
+      if (!finalCheck.detected) {
+        setSubmitError(
+          finalCheck.message ||
+            'Wajah tidak terdeteksi! Arahkan wajah ke dalam bingkai kamera sebelum mengambil foto.'
+        );
+        return;
+      }
+    } else if (!faceStatus.detected) {
+      setSubmitError('Wajah belum terdeteksi dengan jelas.');
       return;
     }
 
@@ -5093,12 +5063,15 @@ function ForceResetCameraModal({ target, onClose, onSuccess }) {
           <button
             type="button"
             className="primary"
-            disabled={!cameraReady || !faceStatus.detected}
+            disabled={!cameraReady || !modelReady || !faceStatus.detected}
             onClick={handleCapture}
             style={{
-              opacity: cameraReady && faceStatus.detected ? 1 : 0.45,
+              opacity:
+                cameraReady && modelReady && faceStatus.detected ? 1 : 0.45,
               cursor:
-                cameraReady && faceStatus.detected ? 'pointer' : 'not-allowed',
+                cameraReady && modelReady && faceStatus.detected
+                  ? 'pointer'
+                  : 'not-allowed',
             }}
             title={
               faceStatus.detected

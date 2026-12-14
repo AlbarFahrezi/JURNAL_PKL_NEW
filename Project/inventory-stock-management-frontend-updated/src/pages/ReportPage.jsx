@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import api from '../services/api';
 import Icon from '../Icons';
 import { Alert, PageTitle, Stat } from '../components/common/Display';
@@ -101,6 +101,11 @@ export default function ReportPage() {
       await loadPeriod();
     }
   };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, date, dateFrom, dateTo, view, type]);
 
   const exportReport = async (format) => {
     if (mode !== 'period' || !report) {
@@ -666,8 +671,6 @@ export default function ReportPage() {
             value={mode}
             onChange={(e) => {
               setMode(e.target.value);
-              setReport(null);
-              setStatistics(null);
               setError('');
             }}
           >

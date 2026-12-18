@@ -4,6 +4,7 @@ import Icon from '../Icons';
 import { Alert, PageTitle } from '../components/common/Display';
 import {
   Field,
+  NumericInput,
   SelectField,
   SelectSimple,
 } from '../components/common/FormFields';
@@ -62,7 +63,7 @@ export default function TransactionsPage({
   const [form, setForm] = useState({
     type: 'IN',
     note: '',
-    details: [{ product_id: '', quantity: 1 }],
+    details: [{ product_id: '', quantity: '1' }],
   });
 
   const [error, setError] = useState('');
@@ -203,7 +204,7 @@ export default function TransactionsPage({
       details: [
         {
           product_id: String(initialRestock.product_id),
-          quantity: initialRestock.quantity || 1,
+          quantity: String(initialRestock.quantity || 1),
         },
       ],
     });
@@ -226,7 +227,7 @@ export default function TransactionsPage({
   const addRow = () => {
     setForm((f) => ({
       ...f,
-      details: [...f.details, { product_id: '', quantity: 1 }],
+      details: [...f.details, { product_id: '', quantity: '1' }],
     }));
   };
 
@@ -239,8 +240,22 @@ export default function TransactionsPage({
 
   const submit = async (e) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
+
+    const invalidQty = form.details.find((d) => {
+      const raw = String(d.quantity ?? '').trim();
+      const qty = Number(raw);
+      return !raw || !Number.isInteger(qty) || qty < 1;
+    });
+
+    if (invalidQty) {
+      const errorMessage = 'Qty wajib berupa angka bulat positif minimal 1.';
+      setError(errorMessage);
+      showToast(errorMessage, 'error');
+      return;
+    }
+
+    setLoading(true);
 
     try {
       const payload = {
@@ -639,7 +654,7 @@ export default function TransactionsPage({
               setForm({
                 type: 'IN',
                 note: '',
-                details: [{ product_id: '', quantity: 1 }],
+                details: [{ product_id: '', quantity: '1' }],
               });
               setModal('create');
             }}
@@ -787,7 +802,7 @@ export default function TransactionsPage({
                                     note: t.note || '',
                                     details: (t.details || []).map((d) => ({
                                       product_id: d.product_id,
-                                      quantity: d.quantity,
+                                      quantity: String(d.quantity ?? 1),
                                     })),
                                   });
                                   setModal('edit');
@@ -888,11 +903,12 @@ export default function TransactionsPage({
                   required
                 />
 
-                <Field
+                <NumericInput
                   label="Qty"
-                  type="number"
                   value={d.quantity}
                   onChange={(v) => setDetailRow(i, 'quantity', v)}
+                  min={1}
+                  placeholder="1"
                   required
                 />
 

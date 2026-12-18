@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../services/api';
 import Icon from '../Icons';
 import { Alert, PageTitle } from '../components/common/Display';
@@ -13,6 +13,33 @@ import {
   showToast,
   unwrap,
 } from '../utils/helpers';
+
+const buildSkuPrefix = (categoryName) => {
+  const cleaned = String(categoryName || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  const code = cleaned.slice(0, 3) || 'PRD';
+  return `SKU-${code}-`;
+};
+
+const computeNextSku = (prefix, list) => {
+  const pattern = new RegExp(`^${prefix}(\\d+)$`, 'i');
+  let maxNum = 0;
+
+  for (const item of list) {
+    const match = String(item?.sku || '')
+      .trim()
+      .match(pattern);
+    if (match) {
+      const num = Number.parseInt(match[1], 10);
+      if (!Number.isNaN(num) && num > maxNum) {
+        maxNum = num;
+      }
+    }
+  }
+
+  return `${prefix}${String(maxNum + 1).padStart(3, '0')}`;
+};
 
 export default function ProductPage({ canManage, onRefreshNotifications }) {
   const initialCache = getPageCache('products');
@@ -45,6 +72,10 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
   const [page, setPage] = useState(1);
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
+  const [skuManual, setSkuManual] = useState(false);
+  const [skuGenerating, setSkuGenerating] = useState(false);
+  const skuReqRef = useRef(0);
+
   const [loading, setLoading] = useState(() => !initialCache);
   const [hasLoaded, setHasLoaded] = useState(() => Boolean(initialCache));
   const [error, setError] = useState('');
@@ -111,6 +142,61 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
       setError(messageFromError(e));
     }
   }, [canManage]);
+
+  const generateSkuForCategory = useCallback(
+    async (categoryId, force = false) => {
+      if (!categoryId) {
+        skuReqRef.current += 1;
+        setSkuGenerating(false);
+        if (!force && !skuManual) {
+          setForm((prev) => ({ ...prev, sku: '' }));
+        }
+        return;
+      }
+
+      if (!force && skuManual) return;
+
+      const selectedCategory = categories.find(
+        (c) => String(c.id) === String(categoryId)
+      );
+      const prefix = buildSkuPrefix(selectedCategory?.name);
+      const reqId = ++skuReqRef.current;
+
+      setSkuGenerating(true);
+
+      try {
+        const r = await api.get('/products', {
+          params: {
+            search: prefix,
+            per_page: 100,
+          },
+        });
+
+        if (reqId !== skuReqRef.current) return;
+
+        const fetched = unwrap(r) || [];
+        const nextSku = computeNextSku(prefix, [...products, ...fetched]);
+
+        if (force) {
+          setSkuManual(false);
+        }
+        setForm((prev) => ({ ...prev, sku: nextSku }));
+      } catch {
+        if (reqId !== skuReqRef.current) return;
+
+        const fallbackSku = computeNextSku(prefix, products);
+        if (force) {
+          setSkuManual(false);
+        }
+        setForm((prev) => ({ ...prev, sku: fallbackSku }));
+      } finally {
+        if (reqId === skuReqRef.current) {
+          setSkuGenerating(false);
+        }
+      }
+    },
+    [categories, products, skuManual]
+  );
 
   const load = useCallback(
     async (targetPage = page, signal) => {
@@ -186,6 +272,13 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
     return () => controller.abort();
   }, [load, page]);
 
+  const closeModal = () => {
+    skuReqRef.current += 1;
+    setSkuGenerating(false);
+    setSkuManual(false);
+    setModal(null);
+  };
+
   const updateFilter = (key, value) => {
     setFilters((f) => ({ ...f, [key]: value }));
     if (key !== 'search') {
@@ -218,8 +311,10 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
         category_id: Number(form.category_id),
         supplier_id: Number(form.supplier_id),
         warehouse_id: Number(form.warehouse_id),
-        name: form.name,
-        sku: form.sku,
+        name: String(form.name || '').trim(),
+        sku: String(form.sku || '')
+          .trim()
+          .toUpperCase(),
         price: Number(form.price),
         description: form.description || undefined,
       };
@@ -231,7 +326,7 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
         await api.post('/products', payload);
       }
 
-      setModal(null);
+      closeModal();
       setForm({});
 
       showToast(
@@ -244,8 +339,9 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
       await load(page);
       onRefreshNotifications?.();
     } catch (e) {
-      setError(messageFromError(e));
-      showToast(messageFromError(e), 'error');
+      const errMsg = messageFromError(e);
+      setError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
       setLoading(false);
     }
@@ -275,6 +371,9 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
 
   const startEdit = async (p) => {
     try {
+      skuReqRef.current += 1;
+      setSkuGenerating(false);
+      setSkuManual(true);
       ensureFormOptions();
       const r = await api.get(`/products/${p.id}`);
       setForm(unwrap(r));
@@ -300,6 +399,9 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
             <button
               className="primary"
               onClick={() => {
+                skuReqRef.current += 1;
+                setSkuGenerating(false);
+                setSkuManual(false);
                 ensureFormOptions();
                 setForm({
                   category_id: '',
@@ -469,53 +571,91 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
       {modal && (
         <Modal
           title={`${modal === 'create' ? 'Tambah' : 'Edit'} Product`}
-          onClose={() => setModal(null)}
+          onClose={closeModal}
         >
           <form onSubmit={submit}>
             <Field
               label="Nama"
               value={form.name || ''}
-              onChange={(v) => setForm({ ...form, name: v })}
+              onChange={(v) => setForm((prev) => ({ ...prev, name: v }))}
               required
             />
             <Field
               label="SKU"
               value={form.sku || ''}
-              onChange={(v) => setForm({ ...form, sku: v })}
+              onChange={(v) => {
+                setSkuManual(Boolean(v.trim()));
+                setForm((prev) => ({ ...prev, sku: v.toUpperCase() }));
+              }}
               required
             />
+            {modal === 'create' && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginTop: -4,
+                  marginBottom: 12,
+                }}
+              >
+                <span className="hint" style={{ margin: 0 }}>
+                  {skuGenerating
+                    ? 'Membuat SKU otomatis...'
+                    : form.category_id
+                      ? 'SKU otomatis mengikuti kategori (tetap bisa diedit).'
+                      : 'Pilih Category dulu untuk generate SKU otomatis.'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => generateSkuForCategory(form.category_id, true)}
+                  disabled={skuGenerating || !form.category_id}
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  Generate SKU
+                </button>
+              </div>
+            )}
             <Field
               label="Harga"
               type="number"
               value={form.price ?? ''}
-              onChange={(v) => setForm({ ...form, price: v })}
+              onChange={(v) => setForm((prev) => ({ ...prev, price: v }))}
               required
             />
             <SelectField
               label="Category"
               value={form.category_id || ''}
-              onChange={(v) => setForm({ ...form, category_id: v })}
+              onChange={(v) => {
+                setForm((prev) => ({ ...prev, category_id: v }));
+                if (modal === 'create') {
+                  generateSkuForCategory(v);
+                }
+              }}
               options={categories}
               required
             />
             <SelectField
               label="Supplier"
               value={form.supplier_id || ''}
-              onChange={(v) => setForm({ ...form, supplier_id: v })}
+              onChange={(v) => setForm((prev) => ({ ...prev, supplier_id: v }))}
               options={suppliers}
               required
             />
             <SelectField
               label="Warehouse"
               value={form.warehouse_id || ''}
-              onChange={(v) => setForm({ ...form, warehouse_id: v })}
+              onChange={(v) =>
+                setForm((prev) => ({ ...prev, warehouse_id: v }))
+              }
               options={warehouses}
               required
             />
             <Field
               label="Deskripsi"
               value={form.description || ''}
-              onChange={(v) => setForm({ ...form, description: v })}
+              onChange={(v) => setForm((prev) => ({ ...prev, description: v }))}
               textarea
             />
 
@@ -526,10 +666,10 @@ export default function ProductPage({ canManage, onRefreshNotifications }) {
             )}
 
             <div className="form-actions">
-              <button type="button" onClick={() => setModal(null)}>
+              <button type="button" onClick={closeModal}>
                 Batal
               </button>
-              <button className="primary" disabled={loading}>
+              <button className="primary" disabled={loading || skuGenerating}>
                 {loading ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
